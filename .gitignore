@@ -1,0 +1,27 @@
+# Python and Blender caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.blend[0-9]*
+
+# Unreal generated assets and build caches
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+*.uasset
+*.umap
+
+# Local qualification and private donor inputs
+private_*/
+*.uebridge/
+*.log
+.env
+.env.*
+*.zip
+*.tar.zst
+
+# IDE and temp files
+.vscode/
+.idea/
+*.tmp
