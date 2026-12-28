@@ -8,7 +8,7 @@ OUT = ROOT / "dist"
 PACKAGES = {
     "blender_ue_bridge.zip": (
         ROOT / "blender_addon" / "blender_ue_bridge",
-        ["__init__.py", "pbr_export.py"],
+        ["__init__.py", "pbr_export.py", "bake_channels.py"],
     ),
     "BlenderUEBridge.zip": (
         ROOT / "unreal_plugin" / "BlenderUEBridge",
@@ -16,6 +16,7 @@ PACKAGES = {
             "BlenderUEBridge.uplugin",
             "Content/Python/blender_ue_bridge.py",
             "Content/Python/bridge_contract.py",
+            "Content/Python/bridge_native.py",
             "Content/Python/bridge_menu.py",
             "Content/Python/init_unreal.py",
         ],
