@@ -11,7 +11,7 @@
 
 ## 🚀 Quick Install
 
-Use the source checkout for the version you intend to test. This document describes the `dev/native-material-pipeline` development preview; the [stable main source ZIP](https://github.com/KennethJSmithDev/UnrealBlender/archive/refs/heads/main.zip) may expose an earlier feature set. Run from the selected checkout's root with a fresh `dist/` folder:
+Download the [source ZIP](https://github.com/KennethJSmithDev/UnrealBlender/archive/refs/heads/main.zip) or clone the repository. Run from the checkout root with a fresh `dist/` folder:
 
 ```sh
 python package_addons.py
@@ -32,7 +32,7 @@ Select your mesh and its armature in Blender, then **File → Export → Unreal 
 - Transfers geometry, rigging and named material slots through native FBX.
 - Carries supported PBR parameters and texture channels in a portable, inspectable bundle.
 - Builds native Unreal materials and verifies assignments without overwriting unrelated assets.
-- Offers an optional native glTF material-instance path and bounded procedural channel baking.
+- Offers an optional native glTF material-instance path and bounded UV channel baking, including supported static Mapping and uniform RGBA Mix graphs.
 - Opt-in single-mesh, single-armature bone animation and neutral relative morph transfer; records source scene metadata without importing actors or levels.
 - Includes an optional USD/MaterialX graph diagnostic and normalization helper; not a general shader translator or visual-equivalence guarantee.
 - Refuses unsupported graphs explicitly instead of silently approximating them.
