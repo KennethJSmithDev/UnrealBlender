@@ -17,7 +17,7 @@
         "emissive_color":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":0}},
         "emissive_strength":{"type":"number","minimum":0},
         "opacity":{"type":"number","minimum":0,"maximum":1},
-        "textures":{"type":"object","propertyNames":{"enum":["base_color","metallic","roughness","normal","emissive","opacity"]},"additionalProperties":{"type":"object","required":["path","channel","color_space"],"properties":{"path":{"type":"string","minLength":1},"channel":{"enum":["r","g","b","a","rgb"]},"color_space":{"enum":["sRGB","Linear"]}}}}
+        "textures":{"type":"object","propertyNames":{"enum":["base_color","metallic","roughness","normal","emissive","opacity"]},"additionalProperties":{"type":"object","required":["path","channel","color_space"],"properties":{"path":{"type":"string","minLength":1},"channel":{"enum":["r","g","b","a","rgb"]},"color_space":{"enum":["sRGB","Linear"]},"addressing":{"enum":["clamp","wrap"],"default":"wrap"}}}}
       }
     }}
   }

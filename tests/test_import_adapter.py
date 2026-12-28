@@ -63,7 +63,7 @@ class AdapterTests(unittest.TestCase):
             MaterialExpressionConstant=Constant,MaterialExpressionConstant3Vector=Vector,MaterialExpressionTextureSample=Sample,
             MaterialExpressionMultiply=Multiply,MaterialProperty=N(**{s:s for s in ['MP_BASE_COLOR','MP_OPACITY','MP_NORMAL','MP_EMISSIVE_COLOR','MP_ROUGHNESS','MP_METALLIC']}),
             MaterialSamplerType=N(SAMPLERTYPE_COLOR="color",SAMPLERTYPE_LINEAR_COLOR="linear",SAMPLERTYPE_NORMAL="normal"),
-            Texture2D=Texture,TextureCompressionSettings=N(TC_NORMALMAP="normalmap",TC_DEFAULT="default",TC_MASKS="masks"),
+            Texture2D=Texture,TextureAddress=N(TA_WRAP="wrap",TA_CLAMP="clamp"),TextureCompressionSettings=N(TC_NORMALMAP="normalmap",TC_DEFAULT="default",TC_MASKS="masks"),
             BlendMode=N(BLEND_TRANSLUCENT="translucent"),
             TranslucencyLightingMode=N(TLM_SURFACE_PER_PIXEL_LIGHTING="surface"),LinearColor=lambda *c:tuple(c),
             StaticMesh=StaticMesh,SkeletalMesh=SkeletalMesh)
@@ -104,6 +104,28 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(tex.props["srgb"],role=="color")
             if role=="normal":
                 self.assertTrue(tex.props["flip_green_channel"]);self.assertEqual(tex.props["compression_settings"],"normalmap")
+
+    def test_addressing_separates_texture_cache_and_preserves_native_settings(self):
+        r=material();r.update(base_color=[1]*4,roughness=1.,metallic=1.)
+        uri="textures/shared.png";files={uri:Path("shared.png")}
+        r["textures"]={
+            "roughness":{"path":uri,"channel":"g","color_space":"Linear"},
+            "metallic":{"path":uri,"channel":"b","color_space":"Linear","addressing":"wrap"},
+            "normal":{"path":uri,"channel":"rgb","color_space":"Linear","addressing":"clamp"},
+        }
+        cache={}
+        with patch.object(bridge,"_native_import",side_effect=self.native) as imp:
+            bridge._build_material(self.u,self.tools,self.root,r,files,cache)
+            repeat=dict(r);repeat["textures"]=dict(r["textures"])
+            repeat["textures"]["metallic"]=dict(repeat["textures"]["metallic"],addressing="clamp")
+            bridge._build_material(self.u,self.tools,self.root,repeat,files,cache)
+        self.assertEqual(imp.call_count,3)  # wrap packed, clamp normal, clamp linear
+        for prop,expected in [("MP_ROUGHNESS","wrap"),("MP_METALLIC","clamp"),("MP_NORMAL","clamp")]:
+            tex=self.mel.properties[prop][0].props["texture"]
+            self.assertEqual(tex.props["address_x"],expected)
+            self.assertEqual(tex.props["address_y"],expected)
+        self.assertTrue(self.mel.properties["MP_NORMAL"][0].props["texture"].props["flip_green_channel"])
+        self.assertNotIn("flip_green_channel",self.mel.properties["MP_METALLIC"][0].props["texture"].props)
 
     def test_repeat_refuses_missing_asset_and_changed_slot_assignment(self):
         mat=Material(self.root+"/Materials/Jacket.Jacket")
@@ -186,6 +208,77 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(receipt["mesh_type"],"skeletal")
         self.assertEqual(receipt["state"],"imported")
 
+    def _backend_fixture(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        path=Path(tmp.name)/"manifest.json"
+        path.write_text(json.dumps(manifest()),encoding="utf8")
+        (path.parent/"scene.fbx").write_bytes(b"; offline FBX orchestration spy")
+        self.u.Paths=N(convert_relative_path_to_full=lambda x:x,project_saved_dir=lambda:tmp.name+"/Saved")
+        self.u.AssetToolsHelpers=N(get_asset_tools=lambda:self.tools)
+        self.u.FbxImportUI=UObject
+        self.u.FBXImportType=N(FBXIT_STATIC_MESH="static",FBXIT_SKELETAL_MESH="skeletal")
+        self.u.log=self.u.log_warning=self.u.log_error=lambda _:None
+        def actual(u,tools,source,out,options=None):
+            mesh=StaticMesh(out+"/Model.Model")
+            row=UObject();row.props.update(imported_material_slot_name="Jacket",material_slot_name="Jacket",material_interface=None)
+            mesh.props["static_materials"]=[row]
+            self.lib.assets[mesh.path]=mesh
+            return [mesh]
+        return path,actual
+
+    def test_unsupported_native_backend_fallback_before_any_mutation(self):
+        path,actual=self._backend_fixture()
+        def preflight_fail(bundle):
+            self.assertEqual(self.lib.dirs,set())
+            self.assertEqual(self.lib.assets,{})
+            self.assertFalse((path.parent/"Saved").exists())
+            raise bridge.native.UnsupportedCompanion("incompatible channels")
+        with patch.dict(sys.modules,{"unreal":self.u}),            patch.object(bridge,"_native_import",side_effect=actual) as fbx,            patch.object(bridge.native,"plan_companion",side_effect=preflight_fail),            patch.object(bridge.native,"import_companion",side_effect=AssertionError("native should not run")):
+            got=bridge.import_bundle(path,material_backend="native_gltf")
+            self.assertEqual(got["material_backend_requested"],"native_gltf")
+            self.assertEqual(got["material_backend"],"graph")
+            self.assertIn("before mutation",got["material_backend_note"])
+            self.assertEqual(fbx.call_count,1)
+            self.assertNotIn("native_source",got)
+            again=bridge.import_bundle(path,material_backend="graph")
+            self.assertEqual(again["state"],"already_imported")
+            self.assertEqual(again["material_backend_requested"],"native_gltf")
+            self.assertEqual(fbx.call_count,1)
+
+    def test_native_success_uses_one_fbx_and_retains_backend_on_repeat(self):
+        path,actual=self._backend_fixture()
+        def setup(u,plan):
+            self.assertFalse(self.lib.dirs)
+            return object()
+        def companion(u,plan,opts,source,out):
+            self.assertTrue(source.exists())
+            self.assertTrue(any(p.startswith("/Game/BlenderUEBridge/") for p in self.lib.dirs))
+            m=Material(out+"/M_Jacket.M_Jacket");self.lib.assets[m.path]=m
+            return {"Jacket":m},[]
+        with patch.dict(sys.modules,{"unreal":self.u}),            patch.object(bridge,"_native_import",side_effect=actual) as fbx,            patch.object(bridge.native,"setup_interchange",side_effect=setup),            patch.object(bridge.native,"import_companion",side_effect=companion) as native_call,            patch.object(bridge,"_build_material",side_effect=AssertionError("no graph material creation when accelerated")):
+            got=bridge.import_bundle(path,material_backend="native_gltf")
+            self.assertEqual(got["material_backend"],"native_gltf")
+            self.assertEqual(got["material_backend_requested"],"native_gltf")
+            self.assertTrue(Path(got["native_source"]).exists())
+            self.assertEqual(got["state"],"imported")
+            self.assertEqual(fbx.call_count,1)
+            self.assertEqual(native_call.call_count,1)
+            verify=bridge.import_bundle(path,material_backend="graph")
+            self.assertEqual(verify["state"],"already_imported")
+            self.assertEqual(verify["material_backend"],"native_gltf")
+            self.assertEqual(fbx.call_count,1)
+            self.assertEqual(native_call.call_count,1)
+
+    def test_post_mutation_native_failure_never_falls_back_or_overwrites(self):
+        path,actual=self._backend_fixture()
+        with patch.dict(sys.modules,{"unreal":self.u}),            patch.object(bridge,"_native_import",side_effect=actual) as fbx,            patch.object(bridge.native,"setup_interchange",return_value=object()),            patch.object(bridge.native,"import_companion",side_effect=RuntimeError("native readback failed")),            patch.object(bridge,"_build_material",side_effect=AssertionError("must not fall back after mutation")):
+            with self.assertRaisesRegex(RuntimeError,"native readback failed"):
+                bridge.import_bundle(path,material_backend="native_gltf")
+            self.assertTrue(self.lib.dirs)
+            self.assertEqual(fbx.call_count,1)
+            with self.assertRaisesRegex(RuntimeError,"without a completion receipt"):
+                bridge.import_bundle(path,material_backend="graph")
+            self.assertEqual(fbx.call_count,1)
     def test_distinct_mats_with_same_ue_safe_stem(self):
         a=bridge._asset_name("M_","Hair & Skin")
         b=bridge._asset_name("M_","Hair / Skin")

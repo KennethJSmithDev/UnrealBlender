@@ -186,7 +186,8 @@ def _image_link(socket, role, uv_layers, grayscale_proof=None, frames=()):
     return node.image, component, ("Linear" if component == "a" else space)
 
 
-def analyse_material(material, uv_layers, save_image, strict=True, grayscale_proof=None):
+def analyse_material(material, uv_layers, save_image, strict=True, grayscale_proof=None,
+                     bake_texture=None):
     """Return (manifest material, warning strings); save_image returns bundle path."""
     warnings = []
     name = material.name
@@ -226,6 +227,34 @@ def analyse_material(material, uv_layers, save_image, strict=True, grayscale_pro
     except UnsupportedGraph as exc:
         report(str(exc) + "; using neutral fallback")
         return record, warnings
+
+    # Validate unsupported BSDF parameters before spending time in an optional
+    # bake. Keep the baseline path's original diagnostic ordering unchanged.
+    def constant_default(socket, predicate):
+        if socket is None:
+            return True
+        try:
+            linked_node, value, _ = _resolve(socket, frames)
+            return linked_node is None and predicate(value)
+        except (UnsupportedGraph, TypeError, ValueError, AttributeError):
+            return False
+
+    def check_advanced():
+        for key in ("Transmission Weight", "Subsurface Weight", "Coat Weight", "Sheen Weight",
+                    "Anisotropic IOR Level", "Thin Film Thickness", "Diffuse Roughness"):
+            if not constant_default(shader.inputs.get(key), lambda v: abs(float(v)) <= 1e-6):
+                report(key + " is not transferred")
+        for key, defaults in (("Specular IOR Level", (0.5,)), ("IOR", (1.45, 1.5))):
+            if not constant_default(shader.inputs.get(key), lambda v: min(abs(float(v) - d) for d in defaults) <= 1.e-5):
+                report(key + " is not transferred")
+        tint = shader.inputs.get("Specular Tint")
+        if not constant_default(tint, lambda v: all(abs(c - 1.0) <= 1.e-5 for c in v[:3])):
+            report("non-white Specular Tint is not transferred")
+
+    if bake_texture is not None:
+        if not strict:
+            raise ValueError("Procedural bake mode requires strict validation")
+        check_advanced()
     for field, srcs, dims in (
         ("base_color", ("Base Color",), 4), ("metallic", ("Metallic",), 0),
         ("roughness", ("Roughness",), 0), ("opacity", ("Alpha",), 0),
@@ -239,11 +268,23 @@ def analyse_material(material, uv_layers, save_image, strict=True, grayscale_pro
             if source_node is not None:
                 if field == "emissive_strength":
                     raise UnsupportedGraph("only constant emission strength is supported")
-                img, component, color_space = _image_link(inp, role, uv_layers, grayscale_proof, frames)
-                # Texture representative replaces the socket default rather than
-                # being multiplied by Blender's unused stored default value.
-                path = save_image(img)
-                record["textures"][role] = dict(path=path, channel=component, color_space=color_space)
+                try:
+                    img, component, color_space = _image_link(inp, role, uv_layers, grayscale_proof, frames)
+                except UnsupportedGraph:
+                    if bake_texture is None or frames or role not in (
+                            "base_color", "roughness", "metallic", "emissive", "opacity"):
+                        raise
+                    descriptor = bake_texture(material, inp, role, uv_layers)
+                    record["textures"][role] = descriptor
+                    n = getattr(bake_texture, "resolution", None)
+                    dimensions = f" {n}x{n}" if n else ""
+                    warnings.append(name + ": " + field + " baked as a" + dimensions + " UV0 texture snapshot; "
+                                    "procedural graph not transferred")
+                else:
+                    # Direct texture representative replaces the socket default
+                    # rather than multiplying by Blender's unused stored default.
+                    path = save_image(img)
+                    record["textures"][role] = dict(path=path, channel=component, color_space=color_space)
                 if dims != -1:
                     record[field] = [1.0] * dims if dims else 1.0
             elif dims != -1:
@@ -254,25 +295,6 @@ def analyse_material(material, uv_layers, save_image, strict=True, grayscale_pro
                 raise UnsupportedGraph("linked constant Normal is not the geometric shading normal")
         except (UnsupportedGraph, OSError, TypeError, AttributeError, ValueError) as exc:
             report(f"{field}: {exc}; using fallback for this input")
-    # Parameters meaningful at non-default values in the Principled model, but
-    # not carried in our bounded schema. Do not silently flatten them.
-    def constant_default(socket, predicate):
-        if socket is None:
-            return True
-        try:
-            linked_node, value, _ = _resolve(socket, frames)
-            return linked_node is None and predicate(value)
-        except (UnsupportedGraph, TypeError, ValueError, AttributeError):
-            return False
-
-    for key in ("Transmission Weight", "Subsurface Weight", "Coat Weight", "Sheen Weight",
-                "Anisotropic IOR Level", "Thin Film Thickness", "Diffuse Roughness"):
-        if not constant_default(shader.inputs.get(key), lambda v: abs(float(v)) <= 1e-6):
-            report(key + " is not transferred")
-    for key, defaults in (("Specular IOR Level", (0.5,)), ("IOR", (1.45, 1.5))):
-        if not constant_default(shader.inputs.get(key), lambda v: min(abs(float(v) - d) for d in defaults) <= 1.e-5):
-            report(key + " is not transferred")
-    tint = shader.inputs.get("Specular Tint")
-    if not constant_default(tint, lambda v: all(abs(c - 1.0) <= 1.e-5 for c in v[:3])):
-        report("non-white Specular Tint is not transferred")
+    if bake_texture is None:
+        check_advanced()
     return record, warnings

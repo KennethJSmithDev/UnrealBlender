@@ -31,9 +31,9 @@ class BundleExportTests(unittest.TestCase):
                    ops=N(export_scene=N(fbx=self.fake_fbx)))
     def fake_fbx(self,**kw):
         self.calls.append(kw);Path(kw["filepath"]).write_bytes(b"; stub: only API-call/packaging tested");return {"FINISHED"}
-    def export(self):
+    def export(self,**kwargs):
         with patch.dict(sys.modules,{"bpy":self.bpy}):
-            return addon.export_bundle(self.context,self.root/"hero.uebridge",strict=True)
+            return addon.export_bundle(self.context,self.root/"hero.uebridge",**kwargs)
     def test_successful_packed_texture_bytes_relocated_and_hashed(self):
         tex,out=image()
         payload=rgba_png();tex.image.packed_file=N(data=payload)
@@ -80,6 +80,40 @@ class BundleExportTests(unittest.TestCase):
         self.principled.inputs["Base Color"]=s(link=(N(type="TEX_NOISE"),"Color"))
         with self.assertRaises(ValueError):self.export()
         self.assertFalse((self.root/"hero.uebridge").exists())
+        self.assertEqual(list(self.root.iterdir()),[])
+        self.assertEqual(self.calls,[])
+    def test_baked_bundle_publishes_hashed_clamped_texture(self):
+        from test_bue_addon.bake_channels import ChannelBaker
+        uv=N(type="TEX_COORD",inputs={})
+        noise=N(type="TEX_NOISE",noise_dimensions="3D",inputs={"Vector":s(link=(uv,"UV"))})
+        source=s(link=(noise,"Fac"))
+        self.principled.inputs["Roughness"]=source
+        self.mesh.data.uv_layers[0].data=[N(uv=(0,0)),N(uv=(1,1))]
+        with patch.object(ChannelBaker,"_bake",return_value=[.4,.4,.4,1.]*(32*32)) as call:
+            result=self.export(bake_procedural=True,bake_resolution=32)
+            self.assertEqual(call.call_count,1)
+        tex=result["materials"][0]["textures"]["roughness"]
+        self.assertEqual(tex["channel"],"r")
+        self.assertEqual(tex["color_space"],"Linear")
+        self.assertEqual(tex["addressing"],"clamp")
+        target=self.root/"hero.uebridge"
+        data=(target/tex["path"]).read_bytes()
+        self.assertEqual(Path(tex["path"]).name,hashlib.sha256(data).hexdigest()+".png")
+        self.assertEqual(contract.prepare_bundle(target/"manifest.json")["manifest"],result)
+        self.assertIs(self.principled.inputs["Roughness"],source)
+        self.assertEqual(self.context.selected_objects,[self.mesh])
+        self.assertEqual(len(self.calls),1)
+    def test_bake_failure_or_uv_domain_error_publishes_no_bundle(self):
+        from test_bue_addon.bake_channels import ChannelBaker
+        uv=N(type="TEX_COORD",inputs={})
+        noise=N(type="TEX_NOISE",noise_dimensions="3D",inputs={"Vector":s(link=(uv,"UV"))})
+        self.principled.inputs["Roughness"]=s(link=(noise,"Fac"))
+        self.mesh.data.uv_layers[0].data=[N(uv=(0,0)),N(uv=(1.1,1))]
+        with patch.object(ChannelBaker,"_bake",side_effect=AssertionError("bake must not start")):
+            with self.assertRaises(ValueError):self.export(bake_procedural=True,bake_resolution=32)
+        self.mesh.data.uv_layers[0].data=[N(uv=(0,0)),N(uv=(1,1))]
+        with patch.object(ChannelBaker,"_bake",return_value=[0.,0.,0.,0.]*(32*32)):
+            with self.assertRaises(ValueError):self.export(bake_procedural=True,bake_resolution=32)
         self.assertEqual(list(self.root.iterdir()),[])
         self.assertEqual(self.calls,[])
     def test_omitted_armature_rejected_before_fbx_call(self):

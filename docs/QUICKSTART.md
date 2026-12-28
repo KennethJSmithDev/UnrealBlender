@@ -37,9 +37,35 @@ This is a short first transfer once both hosts and plugins are ready. A cold Unr
 
 **For an existing character:** Export one rig at a time. Do not mix unrigged meshes with skinned meshes in the same bundle. A Principled setup can be wrapped in nested node groups if the relevant sockets simply pass supported inputs through. Reroutes and supported constants work; a custom grouped shader is not automatically equivalent. The importer checks the native mesh class and skeleton instead of silently accepting a static fallback. It does not import animation clips.
 
+## Optional preview: reuse Unreal's native glTF materials
+
+The default `graph` backend reconstructs supported material inputs as editable native material graphs. The `native_gltf` backend instead asks Unreal Interchange to create material instances from a normalized material-only glTF companion; **FBX still owns the mesh, rig and slot names.** Request it in editor Python with:
+
+```python
+import blender_ue_bridge as b
+report = b.import_bundle(str(bundle_manifest_path),
+                         destination='/Game/BlenderUEBridgeNative',
+                         material_backend='native_gltf')
+print(report['material_backend'], report['material_backend_note'])
+```
+
+Replace `bundle_manifest_path` with the actual absolute manifest path. On Windows a corresponding optional Tools menu entry is **Import Blender Material Bundle (Native glTF Preview)...**. The script API is the independently tested route. Ensure native Interchange/glTF import support is available in the editor; no external glTF library is needed. The preview currently excludes Substrate. It validates ordinary PNG/JPEG inputs, compatible transparency, and shared packed metallic B / roughness G inputs. Separate incompatible scalar textures or unavailable native material infrastructure cause a reported fallback to `graph` **before** reserving the output asset folder. After import begins, errors stop rather than silently running a second importer. Check the actual backend in the receipt. To compare backends or redo an import, choose a different Unreal destination root: an identical bundle at the same root is a verification of existing assets, not a rebuild.
+
+## Optional preview: bake bounded procedural channels
+
+Strict export remains the default. For supported static, first-UV procedural graphs only, you can explicitly request a texture snapshot instead of manually rewiring a channel. In the export dialog select **Bake supported procedural channels** while keeping strict validation on, or in Blender Python:
+
+```python
+from blender_ue_bridge import export_bundle
+export_bundle(bpy.context, str(new_bundle_path), strict=True,
+              bake_procedural=True, bake_resolution=32)
+```
+
+Choose a new output directory. Available square resolutions are 32, 64, 128 or 256 pixels; the budget is 16 channel snapshots per bundle. This path requires UV0 in the [0, 1] square, compatible UV names among material owners, and the explicitly supported nodes (such as UV-connected Noise, Color Ramp, Math and direct images). It snapshots color, emission, roughness, metalness or opacity into PNGs; it does not bake full lighting, normals, displacement, arbitrary groups, animation, generated/object/world coordinates or advanced skin and hair shading. Snapshot textures clamp at the UV-domain boundary; color is sRGB and scalar maps are linear. The source scene is not deliberately modified. Inspect bake warnings, resolution and visual quality before use. If a channel is outside the subset, strict mode rejects it rather than inventing an equivalent. An automatic bake is optional approximation, not a fidelity guarantee.
+
 ## If it does not match
 
-- **Unsupported node or coordinate setup:** Keep strict mode on. It tells you when the source is outside the supported subset. On a duplicate material, manually bake the relevant channel to a file and wire it directly to Principled BSDF over the first UV set. The bridge is not a general graph translator or automated baker.
+- **Unsupported node or coordinate setup:** Keep strict mode on. It tells you when the source is outside the supported subset. Try the bounded opt-in bake above only when the graph meets its conditions. Otherwise, on a duplicate material, manually bake the relevant channel to a file and wire it directly to Principled BSDF over the first UV set. The bridge is not a general graph translator or general-purpose automatic baker.
 - **Color/roughness looks wrong:** Use a PNG or JPEG color image for painted base color, but a non-color image for packed roughness, metalness or a normal map. Select the intended packed channel explicitly; do not encode data maps as sRGB. Use flat, repeating, linearly filtered image sampling. For a normal map use a tangent-space **Normal Map** node at strength 1. Compare bump direction as well as overall color.
 - **Hair or skin differs:** Groom transfer, complex skin shading, physics, animation retargeting and scientific anatomy are out of scope. This exporter does not bake animation clips or apply geometry modifiers. Keep the established groom/character pipeline; do not replace it just to transfer material slots.
 - **Name, path or destination collision:** Do not delete project assets. Check the receipt/log; give materials distinct FBX-safe names, then export to a fresh bundle. The goal is to fail rather than silently assign a material to the wrong slot. Use separate projects for isolated experiments.

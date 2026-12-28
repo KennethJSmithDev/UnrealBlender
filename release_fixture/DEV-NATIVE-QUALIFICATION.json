@@ -1,0 +1,170 @@
+{
+  "classification": "Dev branch synthetic native qualification only; not stock independent host or arbitrary source shaders",
+  "engine": "5.9.0-61469031+++UE5+Release-5.9",
+  "backend": {
+    "name": "normalized",
+    "passed": true,
+    "seconds_import": 1.777,
+    "backend": "native_gltf",
+    "backend_note": "Normalized glTF companion using stock native material instances",
+    "warnings": [],
+    "asset_count": 7,
+    "digest": "e7cdf1dc4170a974451280d31c2838937f3474e4c1107b843a79d32952371972",
+    "repeat": "already_imported",
+    "mesh_slots": {
+      "scene": [
+        "Jacket",
+        "Trim"
+      ]
+    },
+    "materials": {
+      "Jacket": {
+        "class": "MaterialInstanceConstant",
+        "parent": "/InterchangeAssets/gltf/MaterialInstances/MI_Default_Opaque.MI_Default_Opaque",
+        "parameters": {
+          "MetallicFactor": 1.0,
+          "RoughnessFactor": 1.0,
+          "EmissiveStrength": 0.0
+        },
+        "base_color": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Trim": {
+        "class": "MaterialInstanceConstant",
+        "parent": "/InterchangeAssets/gltf/MaterialInstances/MI_Default_Blend.MI_Default_Blend",
+        "parameters": {
+          "MetallicFactor": 0.75,
+          "RoughnessFactor": 0.36000001430511475,
+          "EmissiveStrength": 2.0
+        },
+        "base_color": [
+          0.1599999964237213,
+          0.2199999988079071,
+          0.30000001192092896,
+          0.625
+        ]
+      }
+    },
+    "textures": {
+      "T_textures_69f84a46f7b4cbb1_f7d36399020ce027": {
+        "srgb": true,
+        "compression": "<TextureCompressionSettings.TC_DEFAULT: 0>",
+        "flip_green": false,
+        "address_x": "<TextureAddress.TA_WRAP: 0>",
+        "address_y": "<TextureAddress.TA_WRAP: 0>"
+      },
+      "T_textures_8cbafd96c50840b0_e6c7e93a3af095f3": {
+        "srgb": false,
+        "compression": "<TextureCompressionSettings.TC_DEFAULT: 0>",
+        "flip_green": false,
+        "address_x": "<TextureAddress.TA_WRAP: 0>",
+        "address_y": "<TextureAddress.TA_WRAP: 0>"
+      },
+      "T_textures_1688c7f8d2c0abc1_337ce8a6c0340ef0": {
+        "srgb": false,
+        "compression": "<TextureCompressionSettings.TC_NORMALMAP: 1>",
+        "flip_green": true,
+        "address_x": "<TextureAddress.TA_WRAP: 0>",
+        "address_y": "<TextureAddress.TA_WRAP: 0>"
+      }
+    },
+    "asset_classes": {
+      "SkeletalMesh": 1,
+      "Skeleton": 1,
+      "MaterialInstanceConstant": 2,
+      "Texture2D": 3
+    },
+    "seconds_total": 1.791
+  },
+  "backend_saved_bytes": 186137,
+  "backend_engine_exit": 0,
+  "backend_engine_errors": 0,
+  "backend_engine_warnings": 0,
+  "warm_graph_comparator_seconds": 12.128,
+  "warm_native_seconds": 1.791,
+  "ratio": 6.772,
+  "timing_scope": "Single identical tiny control; per case script includes import/save/readback/repeat; excludes editor startup. Not production benchmark.",
+  "baked_graph": {
+    "name": "baked",
+    "passed": true,
+    "seconds_import": 3.414,
+    "backend": "graph",
+    "backend_note": "Native glTF preflight unsupported; graph path selected before mutation: Original_Procedural_Cloth: one scalar texture and one constant need packed G/B normalization",
+    "warnings": [
+      "Original_Procedural_Cloth: base_color baked as a 32x32 UV0 texture snapshot; procedural graph not transferred",
+      "Original_Procedural_Cloth: roughness baked as a 32x32 UV0 texture snapshot; procedural graph not transferred"
+    ],
+    "asset_count": 4,
+    "digest": "f8e6cfc68da319eaebc5ace69eec2d5b28179d9d1e5614a898b31db55ec4d5ab",
+    "repeat": "already_imported",
+    "mesh_slots": {
+      "scene": [
+        "Original_Procedural_Cloth"
+      ]
+    },
+    "materials": {
+      "Original_Procedural_Cloth": {
+        "class": "Material",
+        "properties": {
+          "MP_BASE_COLOR": {
+            "class": "MaterialExpressionTextureSample",
+            "pin": "RGB"
+          },
+          "MP_ROUGHNESS": {
+            "class": "MaterialExpressionTextureSample",
+            "pin": "R"
+          }
+        },
+        "compiled_errors": 0
+      }
+    },
+    "textures": {
+      "e9fcd2c5550cc1e5b199bc986_eedb41023aa72236f34202fe7": {
+        "srgb": true,
+        "compression": "<TextureCompressionSettings.TC_DEFAULT: 0>",
+        "flip_green": false,
+        "address_x": "<TextureAddress.TA_CLAMP: 1>",
+        "address_y": "<TextureAddress.TA_CLAMP: 1>"
+      },
+      "6cb91378787a25defc89624fb_b86bd962e2229c56857963003": {
+        "srgb": false,
+        "compression": "<TextureCompressionSettings.TC_DEFAULT: 0>",
+        "flip_green": false,
+        "address_x": "<TextureAddress.TA_CLAMP: 1>",
+        "address_y": "<TextureAddress.TA_CLAMP: 1>"
+      }
+    },
+    "asset_classes": {
+      "StaticMesh": 1,
+      "Material": 1,
+      "Texture2D": 2
+    },
+    "seconds_total": 3.421
+  },
+  "baked_saved_bytes": 106502,
+  "native_runtime_sha256": {
+    "blender_ue_bridge.py": "bf1ee0f56818535d8ea1106bc52ee6ac425fe6c8b03ecdea5a262483b3ae03a3",
+    "bridge_contract.py": "9d4da103ec0f7269b91813512531d57dc6415ce171220849f24805165f39f456",
+    "bridge_menu.py": "d3c507c17fcb0e9fb7061b40a6c7e0763da5b0f87fc6efb0a79b3560ea71cb51",
+    "bridge_native.py": "3fa4a73a8a56fbc32074ddb5344abe15b4a669c08e4cd7828b433e15da44ebc2",
+    "init_unreal.py": "83d34558add7e0d3b7c941c23653225ec7bcdecaee1a88abff8cb4d69b15b246"
+  },
+  "baked_runtime_sha256": {
+    "blender_ue_bridge.py": "bf1ee0f56818535d8ea1106bc52ee6ac425fe6c8b03ecdea5a262483b3ae03a3",
+    "bridge_contract.py": "9d4da103ec0f7269b91813512531d57dc6415ce171220849f24805165f39f456",
+    "bridge_menu.py": "d3c507c17fcb0e9fb7061b40a6c7e0763da5b0f87fc6efb0a79b3560ea71cb51",
+    "bridge_native.py": "06a2ace3699899baa377218b6df1b1db785ec0a89a38c1b4c5c390639d8a60cf",
+    "init_unreal.py": "83d34558add7e0d3b7c941c23653225ec7bcdecaee1a88abff8cb4d69b15b246"
+  },
+  "not_qualified": [
+    "Arbitrary Blender group shader visual equivalence",
+    "Advanced production shader positive",
+    "Pristine UE5.8/5.9 install",
+    "Production scale or cold/warm benchmark suite"
+  ],
+  "first_preflight_failure": "EditorAssetLibrary does_asset_exist failed for not-yet-discovered stock parent; actual package load preflight corrected it."
+}

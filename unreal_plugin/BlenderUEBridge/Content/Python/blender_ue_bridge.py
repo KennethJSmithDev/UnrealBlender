@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 import bridge_contract as contract
+import bridge_native as native
 
 def _asset_name(prefix, name):
     stem = re.sub(r"[^A-Za-z0-9_]+","_",name).strip("_")[:35] or "Asset"
@@ -47,7 +48,8 @@ def _native_import(u, tools, source, out, options=None):
 def _texture(u, tools, workspace, files, role, desc, cache):
     is_normal = role == "normal"
     srgb = desc["color_space"] == "sRGB"
-    key = (desc["path"],is_normal,srgb)
+    addressing = desc.get("addressing","wrap")
+    key = (desc["path"],is_normal,srgb,addressing)
     if key not in cache:
         identity = _asset_name("T_", "|".join(str(x) for x in key))
         objects = _native_import(u,tools,files[desc["path"]],workspace+"/Textures/"+identity)
@@ -57,6 +59,9 @@ def _texture(u, tools, workspace, files, role, desc, cache):
         # Do not store packed alpha/ORM using normal-map compression, even if the file name looked normal-like.
         _set(tex,"compression_settings",u.TextureCompressionSettings.TC_NORMALMAP if is_normal else u.TextureCompressionSettings.TC_DEFAULT)
         _set(tex,"srgb",srgb)
+        address=u.TextureAddress.TA_CLAMP if addressing=="clamp" else u.TextureAddress.TA_WRAP
+        _set(tex,"address_x",address)
+        _set(tex,"address_y",address)
         if is_normal:
             # Blender's tangent-space maps use +Y; Unreal expects -Y.
             _set(tex,"flip_green_channel",True)
@@ -64,6 +69,7 @@ def _texture(u, tools, workspace, files, role, desc, cache):
             _set(tex,"virtual_texture_streaming",False)
         _save(u,tex)
         _checked(bool(_get(tex,"srgb"))==srgb,"sRGB did not persist")
+        _checked(_get(tex,"address_x")==address and _get(tex,"address_y")==address,"Texture addressing did not persist")
         _checked(_get(tex,"compression_settings") == (u.TextureCompressionSettings.TC_NORMALMAP if is_normal else u.TextureCompressionSettings.TC_DEFAULT),"Texture compression readback failed")
         if is_normal:
             _checked(bool(_get(tex,"flip_green_channel")),"Normal green-channel convention was not preserved")
@@ -168,9 +174,10 @@ def _verify_repeat(u,receipt,workspace,digest,expected_names,expected_mesh_type)
             _checked(bound and mats[name] in paths and _object_path(bound)==mats[name],"Material assignment changed; leave user's edits untouched")
     return dict(receipt,state="already_imported")
 
-def import_bundle(manifest_path, destination="/Game/BlenderUEBridge"):
+def import_bundle(manifest_path, destination="/Game/BlenderUEBridge", material_backend="graph"):
     """Import a trusted, locally prepared bundle. Return receipt, or raise without deleting any assets."""
     import unreal as u
+    _checked(material_backend in ("graph","native_gltf"),"Unsupported material backend")
     bundle=contract.prepare_bundle(manifest_path)
     m=bundle["manifest"]
     out=contract.destination_path(destination,bundle["digest"])
@@ -187,6 +194,24 @@ def import_bundle(manifest_path, destination="/Game/BlenderUEBridge"):
         u.log("Blender UE Bridge: existing asset bindings verified: "+out)
         return result
     _checked(not rp.exists(),"Receipt exists but content directory is missing; choose a new destination")
+    # All fallback decisions occur before reserving any content directory. Once
+    # mutation starts, errors remain fail-closed in that isolated namespace.
+    backend="graph"
+    backend_note="Verified graph material path requested"
+    native_plan=None
+    native_setup=None
+    companion_dir=saved/"NativeSources"/receipt_key
+    if material_backend=="native_gltf":
+        try:
+            native_plan=native.plan_companion(bundle)
+            native_setup=native.setup_interchange(u,native_plan)
+            backend="native_gltf"
+            backend_note="Normalized glTF companion using stock native material instances"
+        except (native.UnsupportedCompanion,AttributeError,TypeError,RuntimeError) as exc:
+            backend_note="Native glTF preflight unsupported; graph path selected before mutation: "+str(exc)
+            u.log_warning("Blender UE Bridge: "+backend_note)
+        if backend=="native_gltf":
+            _checked(not companion_dir.exists(),"Companion source directory already exists; choose a new destination")
     _checked(lib.make_directory(out),"Could not reserve fresh destination "+out)
     saved.mkdir(parents=True,exist_ok=True)
     try:
@@ -219,8 +244,14 @@ def import_bundle(manifest_path, destination="/Game/BlenderUEBridge"):
             slots[_object_path(mesh)]=ids
             all_names.update(ids)
         _checked(all_names==set(wanted),"Some source material names were absent from imported FBX slots: "+str(sorted(set(wanted)-all_names)))
-        textures={}
-        mats={rec["name"]:_build_material(u,tools,out,rec,bundle["files"],textures) for rec in m["materials"]}
+        native_source=None
+        if backend=="native_gltf":
+            native_source=native.write_companion(native_plan,companion_dir)
+            mats,textures=native.import_companion(u,native_plan,native_setup,native_source,out+"/Materials")
+        else:
+            cache={}
+            mats={rec["name"]:_build_material(u,tools,out,rec,bundle["files"],cache) for rec in m["materials"]}
+            textures=list(cache.values())
         for mesh in meshes:
             key,rows,names=_slot_data(u,mesh)
             ids=slots[_object_path(mesh)]
@@ -234,7 +265,10 @@ def import_bundle(manifest_path, destination="/Game/BlenderUEBridge"):
         _checked(assets and all(lib.does_asset_exist(p) for p in assets),"Imported asset verification failed")
         result={"schema_version":1,"state":"imported","digest":digest,"asset_root":out,"assets":assets,
                 "mesh_type":m["mesh_type"],"materials":{name:_object_path(v) for name,v in mats.items()},"mesh_slots":slots,
-                "textures":[_object_path(tex) for tex in textures.values()],"warnings":list(m["warnings"]),"receipt":str(rp)}
+                "textures":[_object_path(tex) for tex in textures],"warnings":list(m["warnings"]),"receipt":str(rp),
+                "material_backend_requested":material_backend,"material_backend":backend,"material_backend_note":backend_note}
+        if native_source is not None:
+            result["native_source"]=str(native_source)
         # Exclusive completion marker. Failed operations deliberately leave their private folder for inspection.
         with rp.open("x",encoding="utf8") as f: json.dump(result,f,ensure_ascii=False,indent=2)
         for w in m["warnings"]: u.log_warning("Blender UE Bridge: " + w)

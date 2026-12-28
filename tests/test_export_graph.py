@@ -140,6 +140,39 @@ class ExportGraphTests(unittest.TestCase):
         group.node_tree.animation_data=None
         link.type="RGBA"
         with self.assertRaisesRegex(ValueError,"implicit socket conversion"): self.analyse()
+    def test_opt_in_bake_fallback_and_neutral_factor(self):
+        self.shader.inputs["Base Color"]=s(value=[.12,.2,.4,1],link=(N(type="TEX_NOISE"),"Color"))
+        baked={"path":"textures/baked.png","channel":"rgb","color_space":"sRGB","addressing":"clamp"}
+        calls=[]
+        def bake(*args):calls.append(args);return dict(baked)
+        r,w=pbr.analyse_material(self.mat,[("UVMap","UVMap")],lambda image:self.fail("attempted to save procedural directly"),bake_texture=bake)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(calls[0][0],self.mat)
+        self.assertEqual(calls[0][2],"base_color")
+        self.assertEqual(r["base_color"],[1.,1.,1.,1.])
+        self.assertEqual(r["textures"]["base_color"],baked)
+        self.assertRegex(" ".join(w),r"UV0 texture snapshot")
+    def test_bake_never_replaces_supported_direct_texture(self):
+        calls=[]
+        self.shader.inputs["Base Color"]=s(link=image())
+        r,w=pbr.analyse_material(self.mat,[("UVMap","UVMap")],lambda image:"textures/direct.png",
+            bake_texture=lambda *a: calls.append(a))
+        self.assertEqual(calls,[])
+        self.assertEqual(r["textures"]["base_color"]["path"],"textures/direct.png")
+        self.assertEqual(w,[])
+    def test_bake_advanced_shader_normal_and_nonstrict_fail_closed(self):
+        self.shader.inputs["Base Color"]=s(link=(N(type="TEX_NOISE"),"Color"))
+        def bake(*a):self.fail("unsupported material should fail before requesting a bake")
+        self.shader.inputs["Coat Weight"]=s(.3)
+        with self.assertRaises(ValueError):
+            pbr.analyse_material(self.mat,[("UVMap","UVMap")],lambda i:"textures/direct.png",bake_texture=bake)
+        del self.shader.inputs["Coat Weight"]
+        with self.assertRaisesRegex(ValueError,"strict"):
+            pbr.analyse_material(self.mat,[("UVMap","UVMap")],lambda i:"textures/direct.png",strict=False,bake_texture=bake)
+        self.shader.inputs["Base Color"]=s([.12,.2,.4,1])
+        self.shader.inputs["Normal"]=s(link=(N(type="TEX_NOISE"),"Color"))
+        with self.assertRaises(ValueError):
+            pbr.analyse_material(self.mat,[("UVMap","UVMap")],lambda i:"textures/direct.png",bake_texture=bake)
     def test_importer_admits_actual_exporter_record(self):
         self.shader.inputs["Base Color"]=s(link=image())
         record,warnings=self.analyse()

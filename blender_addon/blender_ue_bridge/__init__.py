@@ -103,13 +103,17 @@ def _write_image(image, staging, bpy):
             temp.unlink()
 
 
-def export_bundle(context, output_dir, strict=True):
+def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_resolution=64):
     """Export into a *new* directory. Returns a manifest dict on success.
 
     For scripts: import blender_ue_bridge; export_bundle(bpy.context, new_dir).
     Select every desired mesh and any controlling armature before export.
+    Opt in to bounded UV0 channel snapshots with bake_procedural=True.
     """
     import bpy
+    from .bake_channels import ChannelBaker, validate_mesh_domain
+    if bake_procedural and not strict:
+        raise ValueError("Procedural baking requires strict validation")
     if bpy.app.version[:2] < (4, 2):
         raise ValueError("Blender 4.2 or newer required")
     if context.mode != "OBJECT":
@@ -140,6 +144,7 @@ def export_bundle(context, output_dir, strict=True):
         mesh_type = "skeletal"
     # Verify the same first UV layer convention for all owners of each material.
     owners = {}
+    owner_meshes = {}
     mats = {}
     bundle_warnings = []
     for obj in sorted(meshes, key=lambda o: o.name):
@@ -155,6 +160,7 @@ def export_bundle(context, output_dir, strict=True):
                 raise ValueError("Ambiguous material names in FBX/Unreal: " + mat.name)
             mats[folded] = mat
             owners.setdefault(folded, []).append((first, rendered))
+            owner_meshes.setdefault(folded, []).append(obj)
         if not len(obj.material_slots):
             raise ValueError("No material assigned to mesh: " + obj.name)
     with tempfile.TemporaryDirectory(prefix=".blender-ue-export-", dir=output.parent) as work:
@@ -176,9 +182,24 @@ def export_bundle(context, output_dir, strict=True):
             return gray_cache[key]
 
         materials = []
+        baker = ChannelBaker(context, staging, bake_resolution) if bake_procedural else None
+        approved_domains = set()
+
+        def bake_texture(material, socket, role, uv_layers):
+            key = material.name.casefold()
+            if key not in approved_domains:
+                validate_mesh_domain(owner_meshes[key])
+                approved_domains.add(key)
+            result = baker(material, socket, role, uv_layers)
+            return result
+
+        if baker:
+            bake_texture.resolution = baker.resolution
+
         for key in sorted(mats):
             entry, notes = analyse_material(mats[key], owners[key], save_image, strict=strict,
-                                            grayscale_proof=grayscale_proof)
+                                            grayscale_proof=grayscale_proof,
+                                            bake_texture=bake_texture if baker else None)
             materials.append(entry)
             bundle_warnings.extend(notes)
         fbx = staging / "scene.fbx"
@@ -201,7 +222,7 @@ def export_bundle(context, output_dir, strict=True):
 
 def _build_operator():
     import bpy
-    from bpy.props import BoolProperty, StringProperty
+    from bpy.props import BoolProperty, StringProperty, EnumProperty
     from bpy_extras.io_utils import ExportHelper
 
     class EXPORT_SCENE_OT_ue_material_bundle(bpy.types.Operator, ExportHelper):
@@ -211,10 +232,16 @@ def _build_operator():
         filter_glob: StringProperty(default="*.uebridge", options={"HIDDEN"})
         strict: BoolProperty(name="Reject unsupported shaders", default=True,
                              description="Stop on unsupported shading instead of using a reported fallback")
+        bake_procedural: BoolProperty(name="Bake supported procedural channels", default=False,
+                                      description="Sample bounded UV0 color and scalar graphs rather than copying their procedural nodes; requires strict mode")
+        bake_resolution: EnumProperty(name="Bake resolution", default="64",
+                                    items=[(str(n), f"{n} x {n}", "") for n in (32,64,128,256)])
 
         def execute(self, context):
             try:
-                manifest = export_bundle(context, self.filepath, strict=self.strict)
+                manifest = export_bundle(context, self.filepath, strict=self.strict,
+                                         bake_procedural=self.bake_procedural,
+                                         bake_resolution=int(self.bake_resolution))
             except (ValueError, OSError, RuntimeError) as exc:
                 self.report({"ERROR"}, str(exc))
                 return {"CANCELLED"}

@@ -38,7 +38,7 @@ def _pick_windows_manifest():
     if err: raise RuntimeError("Windows file dialog failed (0x%X)" % err)
     return None
 
-def choose_and_import():
+def choose_and_import(material_backend="graph"):
     import unreal
     if os.name != "nt":
         unreal.log_warning("Use Python: import blender_ue_bridge as b; b.import_bundle('/absolute/path/manifest.json')")
@@ -47,7 +47,7 @@ def choose_and_import():
     if path:
         from blender_ue_bridge import import_bundle
         try:
-            r=import_bundle(Path(path))
+            r=import_bundle(Path(path),material_backend=material_backend)
             unreal.log("Blender UE Bridge: " + r["state"] + " " + r["asset_root"])
         except Exception as exc:
             unreal.log_error("Blender UE Bridge: "+str(exc))
@@ -62,4 +62,9 @@ def register():
     entry.set_tool_tip("Rebuild supported Principled materials and bind them to newly imported FBX mesh slots.")
     entry.set_string_command(unreal.ToolMenuStringCommandType.PYTHON,"","import bridge_menu; bridge_menu.choose_and_import()")
     menu.add_menu_entry("BlenderUEBridge",entry)
+    native_entry=unreal.ToolMenuEntry(name="BlenderUEBridge.ImportNativeMaterials",type=unreal.MultiBlockType.MENU_ENTRY)
+    native_entry.set_label("Import Blender Material Bundle (Native glTF Preview)...")
+    native_entry.set_tool_tip("Reuse native material instances for normalized PBR. Unsupported inputs fall back to the graph path only before import starts.")
+    native_entry.set_string_command(unreal.ToolMenuStringCommandType.PYTHON,"","import bridge_menu; bridge_menu.choose_and_import('native_gltf')")
+    menu.add_menu_entry("BlenderUEBridge",native_entry)
     menus.refresh_all_widgets()

@@ -68,6 +68,7 @@ def prepare_bundle(manifest_path):
         _require(isinstance(t,dict) and set(t) <= CHANNELS, "Invalid texture roles")
         for role, d in t.items():
             _require(isinstance(d,dict) and d.get("channel") in ("r","g","b","a","rgb") and d.get("color_space") in ("sRGB","Linear"), "Invalid texture descriptor: " + role)
+            _require(d.get("addressing","wrap") in ("wrap","clamp"), "Invalid texture addressing: " + role)
             if role == "normal":
                 _require(d["channel"] == "rgb" and d["color_space"] == "Linear", "Normals require linear tangent RGB")
             if role in ("roughness","metallic","opacity"):

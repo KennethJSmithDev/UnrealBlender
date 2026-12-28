@@ -133,6 +133,21 @@ class BundleFixture(unittest.TestCase):
             with self.subTest(path=p):
                 self.tex(path=p);self.assert_invalid()
 
+    def test_texture_addressing_is_optional_wrap_or_explicit_clamp(self):
+        self.tex()
+        previous=self.check()
+        entry=previous["manifest"]["materials"][0]["textures"]["base_color"]
+        self.assertEqual(entry.get("addressing","wrap"),"wrap")
+        self.doc["materials"][0]["textures"]["base_color"]["addressing"]="clamp"
+        clamped=self.check()
+        self.assertEqual(clamped["manifest"]["materials"][0]["textures"]["base_color"]["addressing"],"clamp")
+        self.assertNotEqual(previous["digest"],clamped["digest"])
+        self.doc["materials"][0]["textures"]["base_color"]["addressing"]="wrap"
+        self.assertEqual(self.check()["manifest"]["materials"][0]["textures"]["base_color"]["addressing"],"wrap")
+        for invalid in ("mirror","repeat","CLAMP",True,None,2,[]):
+            with self.subTest(invalid=invalid):
+                self.doc["materials"][0]["textures"]["base_color"]["addressing"]=invalid
+                self.assert_invalid()
     def test_texture_absent(self):
         self.tex(path="textures/missing.png");self.assert_invalid()
 
