@@ -5,8 +5,8 @@
 ## One-time setup
 
 - Install Blender (add-on declares 4.2 minimum) and Unreal Editor separately. No custom engine fork, cloud account, Python wheel or live Blender↔Unreal connection is required. For versions actually tested, see [what was qualified](QUALIFICATION.md) and the receipts delivered with this build; a target version is not a tested version.
-- **Blender:** In *Edit → Preferences → Add-ons*, use *Install from Disk* (or *Install* on older versions), select the inner `blender_ue_bridge.zip` add-on ZIP, then enable it. **Not the outer engineering ZIP.** If you only have the source tree, zip the `blender_addon/blender_ue_bridge` directory so the ZIP starts with `blender_ue_bridge/__init__.py`. [Blender add-on installation](https://docs.blender.org/manual/en/latest/editors/preferences/addons.html)
-- **Unreal:** Close the test editor. Copy `unreal_plugin/BlenderUEBridge` into `<YourProject>/Plugins/` so the descriptor is at `Plugins/BlenderUEBridge/BlenderUEBridge.uplugin`. Open the project, enable **Blender UE Material Bridge**, **Python Editor Script Plugin** and **Editor Scripting Utilities** in *Edit → Plugins*, then restart if prompted. Use the editor, not a packaged game. [Epic's Python setup](https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python)
+- **Blender:** From the matching source checkout, run `python package_addons.py` into a fresh `dist/` folder. In *Edit → Preferences → Add-ons*, use *Install from Disk* (or *Install* on older versions), select `dist/blender_ue_bridge.zip`, then enable it. **Not the outer engineering ZIP.** The packager uses an explicit runtime allowlist instead of including unrelated source or asset files. [Blender add-on installation](https://docs.blender.org/manual/en/latest/editors/preferences/addons.html)
+- **Unreal:** Close the test editor. Extract `dist/BlenderUEBridge.zip` into `<YourProject>/Plugins/` so the descriptor is at `Plugins/BlenderUEBridge/BlenderUEBridge.uplugin`. Open the project, enable **Blender UE Material Bridge**, **Python Editor Script Plugin** and **Editor Scripting Utilities** in *Edit → Plugins*, then restart if prompted. Use the editor, not a packaged game. [Epic's Python setup](https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python)
 
 ## First transfer
 
@@ -35,7 +35,27 @@
 
 This is a short first transfer once both hosts and plugins are ready. A cold Unreal editor launch, shader compilation, source texture size and rig complexity affect elapsed time; five-minute completion is a workflow target, not a benchmark.
 
-**For an existing character:** Export one rig at a time. Do not mix unrigged meshes with skinned meshes in the same bundle. A Principled setup can be wrapped in nested node groups if the relevant sockets simply pass supported inputs through. Reroutes and supported constants work; a custom grouped shader is not automatically equivalent. The importer checks the native mesh class and skeleton instead of silently accepting a static fallback. It does not import animation clips.
+**For an existing character:** Export one rig at a time. Do not mix unrigged meshes with skinned meshes in the same bundle. A Principled setup can be wrapped in nested node groups if the relevant sockets simply pass supported inputs through. Reroutes and supported constants work; a custom grouped shader is not automatically equivalent. The importer checks the native mesh class, skeleton and skeletal material usage instead of silently accepting a static fallback or a material incompatible with the imported rig. The default transfer does not import animation clips or morph targets; the following preview makes these opt-in.
+
+## Optional preview: one bone animation and relative morph targets
+
+For a single selected skinned mesh and its single selected armature, enable **Export active bone animation** and/or **Transfer relative morph targets** in the Blender export dialog. **Record source scene metadata** records selected mesh/armature names, parent references, units, source FPS and original world matrices. It is optional and does not create Unreal actors, levels or hierarchy.
+
+```python
+from pathlib import Path
+from blender_ue_bridge import export_bundle
+target = Path.home() / 'BridgeReview' / 'Motion01.uebridge'
+target.parent.mkdir(exist_ok=True)
+export_bundle(bpy.context, str(target), strict=True,
+              export_animation=True, export_morphs=True,
+              scene_metadata=True)
+```
+
+Only turn on animation or morph options when the corresponding source data exists. Animation must be one active, explicit bone-transform Action with one active layer/slot/strip where applicable, integral frame range and FPS, and no NLA strips, blending, drivers, animated mesh/morph properties or rig constraints. Bone/morph names must be unique and FBX-safe. Morphs must be unmuted, unmasked and neutral Basis-relative deltas with no animation or drivers. More complex Blender rigs need their own conversion and behavioral qualification.
+
+Run the ordinary Unreal `import_bundle` step against this fresh manifest. The verified graph route creates a native skeletal mesh, skeleton, compatible material and one AnimSequence for the synthetic example. Inspect the receipt's `character` result for bones, morph targets, duration, sampling and verified track identities. Native Unreal/FBX can introduce an armature-object root and case-fold animation track names; the bridge checks identity against the collision-free native skeleton. Choose a new content root when comparing exports. Do not treat a successful import as an animation retarget, pose/deformation, face rig, groom or physics parity test.
+
+The source-only `scene_export.py` experiment is deliberately excluded from the install ZIP. Native whole-scene reconstruction and actor/transform parity are not qualified.
 
 ## Optional preview: reuse Unreal's native glTF materials
 
@@ -67,7 +87,11 @@ Choose a new output directory. Available square resolutions are 32, 64, 128 or 2
 
 - **Unsupported node or coordinate setup:** Keep strict mode on. It tells you when the source is outside the supported subset. Try the bounded opt-in bake above only when the graph meets its conditions. Otherwise, on a duplicate material, manually bake the relevant channel to a file and wire it directly to Principled BSDF over the first UV set. The bridge is not a general graph translator or general-purpose automatic baker.
 - **Color/roughness looks wrong:** Use a PNG or JPEG color image for painted base color, but a non-color image for packed roughness, metalness or a normal map. Select the intended packed channel explicitly; do not encode data maps as sRGB. Use flat, repeating, linearly filtered image sampling. For a normal map use a tangent-space **Normal Map** node at strength 1. Compare bump direction as well as overall color.
-- **Hair or skin differs:** Groom transfer, complex skin shading, physics, animation retargeting and scientific anatomy are out of scope. This exporter does not bake animation clips or apply geometry modifiers. Keep the established groom/character pipeline; do not replace it just to transfer material slots.
+- **Hair or skin differs:** Groom transfer, complex skin shading, physics, animation retargeting and scientific anatomy are out of scope. Only the separate opt-in bone Action path bakes a bounded clip; arbitrary animation stacks and geometry modifiers are not applied. Keep the established groom/character pipeline; do not replace it just to transfer material slots.
 - **Name, path or destination collision:** Do not delete project assets. Check the receipt/log; give materials distinct FBX-safe names, then export to a fresh bundle. The goal is to fail rather than silently assign a material to the wrong slot. Use separate projects for isolated experiments.
 
 See [existing transfer options](ALTERNATIVES.md) and the [release checklist](RELEASE-CHECKLIST.md).
+
+### Optional diagnostic helper for existing USD/MaterialX sources
+
+The installed UE Python source folder also contains `bridge_materialx.py`. This is a separate local derivative helper, not a replacement for Unreal's native importer or a Blender graph exporter. Call `normalize_usda(source_path, fresh_destination_directory)` in a Python environment that already has USD `pxr` bindings (the tested Blender environment supplies them); the helper needs no mandatory external dependency at installation time. It admits a bounded single-layer local USDA, rejects unsafe dependencies, plans stock identity wrappers for overlapping graph output roots, and records color-space and lobe diagnostics without inventing a shader conversion. No engine assets are created by that helper. Import the reviewed derivative through the existing native path separately, inspect exact supported inputs, then compare render output. Unsupported lobe, color-space and layered-normal semantics remain unresolved.

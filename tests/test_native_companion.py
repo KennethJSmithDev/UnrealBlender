@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace as N
 from unittest.mock import patch
-from test_import_adapter import UObject, Texture, StaticMesh, Lib
+from test_import_adapter import UObject, Texture, Material, StaticMesh, Lib
 from test_bridge_contract import contract, manifest, material, rgba_png
 import bridge_native as native
 
@@ -183,6 +183,9 @@ class NativeCompanionPlanTests(unittest.TestCase):
             InterchangeGLTFPipeline=lambda:special,ImportAssetParameters=lambda:opts,
             InterchangeMaterialImportOption=N(IMPORT_AS_MATERIAL_INSTANCES="instances"),
             SoftObjectPath=str,InterchangeManager=N(get_interchange_manager_scripted=lambda:manager))
+        u.MaterialEditingLibrary=N()
+        u.MaterialUsage=N(MATUSAGE_SKELETAL_MESH="skeletal")
+        with self.assertRaises(native.UnsupportedCompanion):native.setup_interchange(u,plan,skeletal=True)
         actual=native.setup_interchange(u,plan)
         self.assertEqual(actual,(manager,opts,generic,special))
         self.assertTrue(all(value is False for value in mesh.props.values()))
@@ -252,21 +255,40 @@ class NativeReadbackTests(unittest.TestCase):
             get_material_instance_vector_parameter_value=lambda obj,key:self.vec[key],
             get_material_instance_static_switch_parameter_value=lambda obj,key:self.switch[key],
             get_material_instance_texture_parameter_value=lambda obj,key:self.bound[key])
-        self.u=N(EditorAssetLibrary=self.lib,InterchangeManager=N(create_source_data=str),MaterialInstanceConstant=MI,
+        self.usage_calls=[]
+        mel.has_material_usage=lambda obj,flag:obj.props.get("skeletal_usage",False)
+        def usage_override(obj,flag,enabled,value):
+            self.usage_calls.append((obj,flag,enabled,value));obj.props["skeletal_usage"]=value
+        mel.set_material_usage_override=usage_override
+        self.u=N(EditorAssetLibrary=self.lib,InterchangeManager=N(create_source_data=str),MaterialInstanceConstant=MI,Material=Material,
+            MaterialUsage=N(MATUSAGE_SKELETAL_MESH="skeletal"),
             Texture2D=NamedTexture,MaterialEditingLibrary=mel,
             TextureCompressionSettings=N(TC_NORMALMAP="normal",TC_DEFAULT="default"),
             TextureAddress=N(TA_WRAP="wrap",TA_CLAMP="clamp"))
         self.calls=[]
         def do_import(out,source,opts):self.calls.append((out,source,opts));return True
         self.setup=(N(import_asset=do_import),object(),None,None)
-    def run_import(self):
-        return native.import_companion(self.u,self.plan,self.setup,Path("materials.gltf"),self.root)
+    def run_import(self,skeletal=False):
+        return native.import_companion(self.u,self.plan,self.setup,Path("materials.gltf"),self.root,skeletal=skeletal)
     def test_exact_readback_preserves_distinct_normal_and_color_textures(self):
         mats,textures=self.run_import()
         self.assertEqual(mats,{"Jacket":self.mi})
         self.assertEqual(set(x.path for x in textures),{self.normal.path,self.base.path})
         self.assertEqual(len(self.calls),1)
         self.assertEqual(set(self.lib.saves),set(self.lib.assets))
+    def test_skeletal_instance_usage_override_modifies_child_not_stock_parent(self):
+        parent=self.mi.props["parent"]
+        self.run_import(skeletal=True)
+        self.assertEqual(self.usage_calls,[(self.mi,"skeletal",True,True)])
+        self.assertTrue(self.mi.props["skeletal_usage"])
+        self.assertEqual(parent.props,{})
+        self.mi.props["skeletal_usage"]=False
+        self.u.MaterialEditingLibrary.set_material_usage_override=lambda *a:None
+        self.lib.saves.clear()
+        with self.assertRaisesRegex(RuntimeError,"usage flag did not persist"):self.run_import(skeletal=True)
+        self.assertEqual(self.lib.saves,[])
+        self.assertEqual(parent.props,{})
+
     def test_reject_duplicate_geometry_and_wrong_normal_handedness(self):
         mesh=StaticMesh(self.root+"/Model.Model");self.lib.assets[mesh.path]=mesh
         with self.assertRaisesRegex(RuntimeError,"no geometry"):self.run_import()

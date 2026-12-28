@@ -11,7 +11,7 @@
 
 ## 🚀 Quick Install
 
-Download the [source ZIP](https://github.com/KennethJSmithDev/UnrealBlender/archive/refs/heads/main.zip) or clone the repository. Extract it and run from its root:
+Use the source checkout for the version you intend to test. This document describes the `dev/native-material-pipeline` development preview; the [stable main source ZIP](https://github.com/KennethJSmithDev/UnrealBlender/archive/refs/heads/main.zip) may expose an earlier feature set. Run from the selected checkout's root with a fresh `dist/` folder:
 
 ```sh
 python package_addons.py
@@ -25,13 +25,16 @@ python package_addons.py
 Select your mesh and its armature in Blender, then **File → Export → Unreal Material Bundle**. In Unreal, use **Tools → Import Blender Material Bundle** (Windows), or the Python entry point in the [Quickstart](docs/QUICKSTART.md).
 
 > [!IMPORTANT]
-> Development preview: tested on a synthetic rigged fixture with Blender 5.3.1 and an installed UE5.9 editor. Clean-stock installation and production shader visual fidelity remain unqualified. Test in a disposable project before using production assets.
+> Development preview: tested with Blender 5.3.1 and the installed UE5.9 editor. Synthetic native material, skeletal usage, bounded active bone animation and relative morph fixtures passed readback. Source scene metadata is informational; complete native scene reconstruction, pristine stock installation, broad character/animation support and production shader visual fidelity remain unqualified. Test in a disposable project before using production assets.
 
 ## ✨ What it does
 
 - Transfers geometry, rigging and named material slots through native FBX.
 - Carries supported PBR parameters and texture channels in a portable, inspectable bundle.
 - Builds native Unreal materials and verifies assignments without overwriting unrelated assets.
+- Offers an optional native glTF material-instance path and bounded procedural channel baking.
+- Opt-in single-mesh, single-armature bone animation and neutral relative morph transfer; records source scene metadata without importing actors or levels.
+- Includes an optional USD/MaterialX graph diagnostic and normalization helper; not a general shader translator or visual-equivalence guarantee.
 - Refuses unsupported graphs explicitly instead of silently approximating them.
 
 ```mermaid

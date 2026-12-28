@@ -155,12 +155,15 @@ def _write_image(image, staging, bpy):
             temp.unlink()
 
 
-def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_resolution=64):
+def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_resolution=64,
+                  export_animation=False, export_morphs=False, scene_metadata=False):
     """Export into a *new* directory. Returns a manifest dict on success.
 
     For scripts: import blender_ue_bridge; export_bundle(bpy.context, new_dir).
     Select every desired mesh and any controlling armature before export.
     Opt in to bounded UV0 channel snapshots with bake_procedural=True.
+    Character animation/morphs are explicit opt-ins for one selected skeletal
+    mesh and its armature. Scene metadata is a source-space snapshot only.
     """
     import bpy
     from .bake_channels import ChannelBaker, validate_mesh_domain
@@ -194,6 +197,13 @@ def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_
         raise ValueError("Export either static meshes or meshes driven by one selected armature, never a mixture")
     else:
         mesh_type = "skeletal"
+    character = scene_info = None
+    if export_animation or export_morphs:
+        from .character_transfer import character_record
+        character = character_record(context.scene, meshes, armatures, export_animation, export_morphs)
+    if scene_metadata:
+        from .character_transfer import scene_record
+        scene_info = scene_record(context.scene, objects)
     # Verify the same first UV layer convention for all owners of each material.
     owners = {}
     owner_meshes = {}
@@ -267,15 +277,38 @@ def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_
                 if candidate.is_file() and candidate.relative_to(staging).as_posix() not in referenced:
                     candidate.unlink()
         fbx = staging / "scene.fbx"
-        result = bpy.ops.export_scene.fbx(
-            filepath=str(fbx), use_selection=True, object_types={"MESH", "ARMATURE"},
-            use_mesh_modifiers=False, add_leaf_bones=False, bake_anim=False,
-            mesh_smooth_type="FACE", axis_forward="-Z", axis_up="Y", path_mode="STRIP", embed_textures=False,
-        )
+        fbx_options = dict(filepath=str(fbx), use_selection=True, object_types={"MESH", "ARMATURE"},
+                           use_mesh_modifiers=False, add_leaf_bones=False, bake_anim=bool(export_animation),
+                           mesh_smooth_type="FACE", axis_forward="-Z", axis_up="Y", path_mode="STRIP",
+                           embed_textures=False)
+        if export_animation:
+            clip = character["animation"]
+            scene = context.scene
+            original = (scene.frame_start, scene.frame_end, scene.frame_current, scene.frame_subframe)
+            def frame_span(start, end):
+                scene.frame_start = min(scene.frame_start, start)
+                scene.frame_end = max(scene.frame_end, end)
+                scene.frame_start, scene.frame_end = start, end
+            try:
+                frame_span(clip["frame_start"], clip["frame_end"])
+                fbx_options.update(bake_anim_use_all_bones=True, bake_anim_use_nla_strips=False,
+                                   bake_anim_use_all_actions=False, bake_anim_force_startend_keying=True,
+                                   bake_anim_step=1.0, bake_anim_simplify_factor=0.0,
+                                   use_armature_deform_only=False)
+                result = bpy.ops.export_scene.fbx(**fbx_options)
+            finally:
+                frame_span(original[0], original[1])
+                scene.frame_set(original[2], subframe=original[3])
+        else:
+            result = bpy.ops.export_scene.fbx(**fbx_options)
         if "FINISHED" not in result or not fbx.is_file() or not fbx.stat().st_size:
             raise RuntimeError("Native Blender FBX exporter did not produce a file")
         manifest = {"schema_version": 1, "fbx": fbx.name, "mesh_type": mesh_type,
                     "materials": materials, "warnings": bundle_warnings}
+        if character is not None:
+            manifest["character"] = character
+        if scene_info is not None:
+            manifest["scene"] = scene_info
         (staging / "manifest.json").write_text(
             json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
         if os.path.lexists(output):
@@ -300,12 +333,20 @@ def _build_operator():
                                       description="Sample bounded UV0 color and scalar graphs rather than copying their procedural nodes; requires strict mode")
         bake_resolution: EnumProperty(name="Bake resolution", default="64",
                                     items=[(str(n), f"{n} x {n}", "") for n in (32,64,128,256)])
+        export_animation: BoolProperty(name="Export active bone animation", default=False,
+                                      description="Transfer one directly active armature Action; no NLA or constraint-dependent clips")
+        export_morphs: BoolProperty(name="Transfer relative morph targets", default=False,
+                                    description="Declare neutral, Basis-relative, unanimated shape targets for one skeletal mesh")
+        scene_metadata: BoolProperty(name="Record source scene metadata", default=False,
+                                     description="Record Blender source units, frame rate and selected object world transforms; not reconstruction")
 
         def execute(self, context):
             try:
                 manifest = export_bundle(context, self.filepath, strict=self.strict,
                                          bake_procedural=self.bake_procedural,
-                                         bake_resolution=int(self.bake_resolution))
+                                         bake_resolution=int(self.bake_resolution),
+                                         export_animation=self.export_animation, export_morphs=self.export_morphs,
+                                         scene_metadata=self.scene_metadata)
             except (ValueError, OSError, RuntimeError) as exc:
                 self.report({"ERROR"}, str(exc))
                 return {"CANCELLED"}

@@ -1,0 +1,106 @@
+{
+  "classification": "Development qualification on a self-generated synthetic character. Sanitized receipt; no private input data, paths, raw engine logs, images or asset bytes.",
+  "blender": "5.3.1",
+  "engine": "5.9.0-61469031+++UE5+Release-5.9",
+  "engine_scope": "Installed release editor with workstation Wasm overlay; not a pristine stock install.",
+  "character_fixture": {
+    "source_vertices": 6,
+    "source_triangles": 4,
+    "source_bones": [
+      "Root",
+      "Upper"
+    ],
+    "native_bones": [
+      "MotionRig",
+      "Root",
+      "Upper"
+    ],
+    "native_bone_parents": {
+      "MotionRig": "",
+      "Root": "MotionRig",
+      "Upper": "Root"
+    },
+    "relative_morphs": {
+      "RaiseTip": [
+        0
+      ]
+    },
+    "morph_lod0_nonzero": true,
+    "source_frame_range": [
+      1,
+      25
+    ],
+    "native_duration_seconds": 1.0,
+    "sampled_frames": 24,
+    "sampled_keys": 25,
+    "sampled_fps": 24.0,
+    "tracks": [
+      "MotionRig",
+      "Root",
+      "Upper"
+    ],
+    "native_raw_track_names": [
+      "motionrig",
+      "root",
+      "upper"
+    ],
+    "source_rotation_delta_radians": [
+      0.4,
+      0.25
+    ],
+    "native_rotation_delta_radians": [
+      0.399999938090094,
+      0.2499999862734434
+    ],
+    "assets": 4,
+    "repeat": "already_imported",
+    "skeletal_usage": true,
+    "source_scene_metadata_preserved": true,
+    "blender_independent_fbx_readback": true,
+    "native_import_and_checks_seconds": 4.322,
+    "runtime_sha256": {
+      "blender_ue_bridge.py": "f18a60be598bd8b3aec3b8a1799fc37589fcd2ca39ca5000baa916ca0765705f",
+      "bridge_character.py": "2639734092a78707538ff3d70ddb12f1d957c442d7916a26a70d81f7dc7dd0f7",
+      "bridge_contract.py": "c8a95e7b2cdc62ffdfa5ae920714bda310a5ca217efe78a8f3b339988e634c30",
+      "bridge_menu.py": "d3c507c17fcb0e9fb7061b40a6c7e0763da5b0f87fc6efb0a79b3560ea71cb51",
+      "bridge_native.py": "4af3a69b18bd3a0e9f7eee9e3809977816f40dea6f67069a3c01b684133e54de",
+      "bridge_usage.py": "093e9f430e3f64d70ba77c85198b27defdd293ab64a83cbb83850964755b1e26",
+      "init_unreal.py": "83d34558add7e0d3b7c941c23653225ec7bcdecaee1a88abff8cb4d69b15b246"
+    }
+  },
+  "skeletal_material_usage_cases": [
+    {
+      "backend_requested": "graph",
+      "receipt_backend": "graph",
+      "state": "passed",
+      "asset_count": 7,
+      "usage": true,
+      "warnings": [],
+      "repeat": "already_imported",
+      "seconds": 18.599
+    },
+    {
+      "backend_requested": "native_gltf",
+      "receipt_backend": "native_gltf",
+      "state": "passed",
+      "asset_count": 7,
+      "usage": true,
+      "warnings": [],
+      "repeat": "already_imported",
+      "seconds": 66.329
+    }
+  ],
+  "materialx_diagnostic_tests": {
+    "tests": 13,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "passed": true
+  },
+  "limitations": [
+    "Single selected skinned mesh/armature, one simple active bone Action and one neutral relative morph observed. Not broad animation, rig deformation or visual fidelity.",
+    "Scene data is recorded only; native scene reconstruction unqualified. The experimental scene exporter remains source-only.",
+    "Timing is script scoped, not an artist workflow benchmark or a general backend speed comparison.",
+    "Separate MaterialX helper tests are not blanket native shader equivalence or clean-stock editor compatibility."
+  ]
+}

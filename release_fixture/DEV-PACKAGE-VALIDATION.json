@@ -1,0 +1,94 @@
+{
+  "classification": "Fresh isolated source checkout copy; source-only packaging and Python namespace smoke, not actual editor install or stock fidelity proof.",
+  "python_version": "3.14.10",
+  "offline_tests": {
+    "total": 149,
+    "passed": 146,
+    "skips": 3,
+    "failures": 0,
+    "errors": 0
+  },
+  "zip_members_and_hashes": {
+    "blender_ue_bridge.zip": {
+      "bytes": 19355,
+      "sha256": "406f8b4960ffea77b8e304f730e14a8f8dc4c7722ae1428a47d884fa059f3f4f",
+      "member_count": 4,
+      "crc": true,
+      "exact_source_members": true,
+      "members": {
+        "blender_ue_bridge/__init__.py": {
+          "bytes": 17996,
+          "sha256": "739ab07e6e1e43989365809de50595db45771b733e855969cd9b82173c1716fb"
+        },
+        "blender_ue_bridge/pbr_export.py": {
+          "bytes": 16603,
+          "sha256": "884f3d209ae0704b261f4663d8fb7234933ed9c65f99b79f90133948cd24c3e1"
+        },
+        "blender_ue_bridge/bake_channels.py": {
+          "bytes": 13195,
+          "sha256": "f5304f13a8e3a507b1cbca65ffc6c5433d9fb0c6a1b520fd46eb217444ee3f8c"
+        },
+        "blender_ue_bridge/character_transfer.py": {
+          "bytes": 8520,
+          "sha256": "a723ac5f7d393011937907ee69a7326394448229e5f040964a687ae0c0350dbc"
+        }
+      }
+    },
+    "BlenderUEBridge.zip": {
+      "bytes": 29001,
+      "sha256": "4e04f502b3ae36b3e4ef5558daf70248f52db17eff4900e7e85656dbe51d4eed",
+      "member_count": 9,
+      "crc": true,
+      "exact_source_members": true,
+      "members": {
+        "BlenderUEBridge/BlenderUEBridge.uplugin": {
+          "bytes": 629,
+          "sha256": "23b401a2ff251bd512d38772e4ae3726862b6c9fae1ed34d9998e8324fbd9f71"
+        },
+        "BlenderUEBridge/Content/Python/blender_ue_bridge.py": {
+          "bytes": 18320,
+          "sha256": "f18a60be598bd8b3aec3b8a1799fc37589fcd2ca39ca5000baa916ca0765705f"
+        },
+        "BlenderUEBridge/Content/Python/bridge_contract.py": {
+          "bytes": 12115,
+          "sha256": "c8a95e7b2cdc62ffdfa5ae920714bda310a5ca217efe78a8f3b339988e634c30"
+        },
+        "BlenderUEBridge/Content/Python/bridge_native.py": {
+          "bytes": 16395,
+          "sha256": "4af3a69b18bd3a0e9f7eee9e3809977816f40dea6f67069a3c01b684133e54de"
+        },
+        "BlenderUEBridge/Content/Python/bridge_character.py": {
+          "bytes": 8772,
+          "sha256": "2639734092a78707538ff3d70ddb12f1d957c442d7916a26a70d81f7dc7dd0f7"
+        },
+        "BlenderUEBridge/Content/Python/bridge_usage.py": {
+          "bytes": 2164,
+          "sha256": "093e9f430e3f64d70ba77c85198b27defdd293ab64a83cbb83850964755b1e26"
+        },
+        "BlenderUEBridge/Content/Python/bridge_materialx.py": {
+          "bytes": 16777,
+          "sha256": "ed8e901fc97b82342ba450a021666680f9c2d02478315b7fcbeb5bb5376f6a00"
+        },
+        "BlenderUEBridge/Content/Python/bridge_menu.py": {
+          "bytes": 3793,
+          "sha256": "d3c507c17fcb0e9fb7061b40a6c7e0763da5b0f87fc6efb0a79b3560ea71cb51"
+        },
+        "BlenderUEBridge/Content/Python/init_unreal.py": {
+          "bytes": 410,
+          "sha256": "83d34558add7e0d3b7c941c23653225ec7bcdecaee1a88abff8cb4d69b15b246"
+        }
+      }
+    }
+  },
+  "extracted_runtime_python_imports": [
+    "Blender add-on + material/bake/character modules",
+    "Unreal bridge + contract/native/usage/character/MaterialX/menu modules"
+  ],
+  "compiled_all_packaged_python_sources": true,
+  "limits": [
+    "init_unreal.py requires actual Unreal and was syntax compiled, not executed in standalone Python.",
+    "ZIP hashes are measurements of this build; archive timestamps may change across builds.",
+    "Real editor runtime claims remain governed by distinct native qualification receipts.",
+    "Source-only scene exporter intentionally excluded from installer."
+  ]
+}

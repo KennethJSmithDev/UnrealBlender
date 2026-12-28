@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import bridge_usage as usage
 
 class UnsupportedCompanion(ValueError):
     """No equivalent direct glTF material representation was established."""
@@ -194,10 +195,12 @@ def _parent(mode):
     name="MI_Default_Blend" if mode=="BLEND" else "MI_Default_Opaque"
     return "/InterchangeAssets/gltf/MaterialInstances/"+name+"."+name
 
-def setup_interchange(u,plan):
+def setup_interchange(u,plan,skeletal=False):
     """Native API and template preflight; no content mutation.
     Runtime exceptions here may trigger graph fallback before reserving destination.
     """
+    if skeletal:
+        _need(usage.instance_usage_supported(u),"Skeletal material instance usage override is unavailable")
     _need(not u.SystemLibrary.get_console_variable_bool_value("r.Substrate"),
           "Substrate parent path is not qualified for this optional backend")
     for path in sorted({_parent(desc["alpha_mode"]) for desc in plan["materials"].values()}):
@@ -232,7 +235,7 @@ def setup_interchange(u,plan):
 
 def _close(a,b): return math.isclose(float(a),float(b),rel_tol=1e-5,abs_tol=1e-5)
 
-def import_companion(u,plan,setup,source_path,out):
+def import_companion(u,plan,setup,source_path,out,skeletal=False):
     """Native material-only import. On any failure, leave this isolated partial import.
     Never fall back once destination creation or geometry import has occurred.
     """
@@ -298,6 +301,9 @@ def import_companion(u,plan,setup,source_path,out):
             if uri in bound:
                 _check(_path(bound[uri])==texpath,"Texture identity mismatch")
             bound[uri]=tex
+        if skeletal:
+            # Enable usage only on the newly generated MI, never its stock parent.
+            usage.enable_skeletal_usage(u,obj)
         mats[desc["name"]]=obj
     _check(set(bound)==set(plan["images"]) and len({_path(x) for x in bound.values()})==len(tex_all),
            "Native texture identity/usage mismatch")

@@ -6,6 +6,8 @@ import re
 
 import bridge_contract as contract
 import bridge_native as native
+import bridge_usage as usage
+import bridge_character as character
 
 def _asset_name(prefix, name):
     stem = re.sub(r"[^A-Za-z0-9_]+","_",name).strip("_")[:35] or "Asset"
@@ -76,7 +78,7 @@ def _texture(u, tools, workspace, files, role, desc, cache):
         cache[key]=tex
     return cache[key]
 
-def _build_material(u,tools,out,record,files,texture_cache):
+def _build_material(u,tools,out,record,files,texture_cache,skeletal=False):
     mel = u.MaterialEditingLibrary
     name = _asset_name("M_",record["name"])
     mat = tools.create_asset(name,out+"/Materials",u.Material,u.MaterialFactoryNew())
@@ -137,6 +139,8 @@ def _build_material(u,tools,out,record,files,texture_cache):
         if port and hasattr(mel,"get_material_property_input_node_output_name"):
             actual=str(mel.get_material_property_input_node_output_name(mat,prop))
             _checked(actual.upper()==port.upper(),"Material channel readback failed: "+role+" expected "+port+" got "+actual)
+    if skeletal:
+        usage.enable_skeletal_usage(u,mat)
     # UE5.9 exposes an array of compilation errors; older releases may return None.
     compile_errors=mel.recompile_material(mat)
     _checked(not compile_errors,"Material compilation failed for "+record["name"]+": "+str(compile_errors))
@@ -153,7 +157,7 @@ def _slot_data(u,mesh):
         names.append((original,str(_get(row,"material_slot_name"))))
     return key,rows,names
 
-def _verify_repeat(u,receipt,workspace,digest,expected_names,expected_mesh_type):
+def _verify_repeat(u,receipt,workspace,digest,expected_names,expected_mesh_type,expected_character=None,expected_scene=None):
     _checked(receipt.get("state")=="imported" and receipt.get("digest")==digest and receipt.get("asset_root")==workspace,
              "Destination exists without matching completed receipt; not overwriting it")
     _checked(receipt.get("mesh_type")==expected_mesh_type and expected_mesh_type in ("static","skeletal"),"Receipt mesh classification does not match manifest")
@@ -163,9 +167,11 @@ def _verify_repeat(u,receipt,workspace,digest,expected_names,expected_mesh_type)
     paths=receipt.get("assets",[])
     _checked(paths and all(isinstance(p,str) and p.startswith(workspace+"/") and u.EditorAssetLibrary.does_asset_exist(p) for p in paths),"An imported asset is missing; not overwriting")
     _checked(receipt.get("mesh_slots"),"Receipt contains no mesh slots")
+    mesh_objects=[]
     for mesh_path, names in receipt["mesh_slots"].items():
         _checked(mesh_path in paths,"Unexpected mesh path in receipt")
         mesh=u.EditorAssetLibrary.load_asset(mesh_path)
+        mesh_objects.append(mesh)
         _checked(isinstance(mesh,expected_class),"Mesh no longer present or changed type")
         if expected_mesh_type=="skeletal":
             _checked(_get(mesh,"skeleton") is not None,"Assigned skeleton is missing")
@@ -174,6 +180,15 @@ def _verify_repeat(u,receipt,workspace,digest,expected_names,expected_mesh_type)
         for row, name in zip(rows,names):
             bound=_get(row,"material_interface")
             _checked(bound and mats[name] in paths and _object_path(bound)==mats[name],"Material assignment changed; leave user's edits untouched")
+            if receipt.get("skeletal_material_usage"):
+                _checked(usage.has_skeletal_usage(u,bound),"Skeletal material usage changed; leave user's edits untouched")
+    if expected_character is not None:
+        _checked(receipt.get("character",{}).get("source")==expected_character,"Character receipt missing source metadata")
+        geometry=[u.EditorAssetLibrary.load_asset(p) for p in paths if p.startswith(workspace+"/Geometry/")]
+        _checked(character.read_character(u,mesh_objects,geometry,expected_character)==receipt["character"],
+                 "Character readback changed; leave user's edits untouched")
+    if expected_scene is not None:
+        _checked(receipt.get("scene_source")==expected_scene,"Source scene metadata changed in receipt")
     return dict(receipt,state="already_imported")
 
 def import_bundle(manifest_path, destination="/Game/BlenderUEBridge", material_backend="graph"):
@@ -192,7 +207,7 @@ def import_bundle(manifest_path, destination="/Game/BlenderUEBridge", material_b
     if lib.does_directory_exist(out):
         _checked(rp.is_file(),"Destination already exists without a completion receipt: "+out+"; no existing asset was overwritten")
         old=json.loads(rp.read_text(encoding="utf8"))
-        result=_verify_repeat(u,old,out,digest,wanted,m["mesh_type"])
+        result=_verify_repeat(u,old,out,digest,wanted,m["mesh_type"],m.get("character"),m.get("scene"))
         u.log("Blender UE Bridge: existing asset bindings verified: "+out)
         return result
     _checked(not rp.exists(),"Receipt exists but content directory is missing; choose a new destination")
@@ -206,7 +221,7 @@ def import_bundle(manifest_path, destination="/Game/BlenderUEBridge", material_b
     if material_backend=="native_gltf":
         try:
             native_plan=native.plan_companion(bundle)
-            native_setup=native.setup_interchange(u,native_plan)
+            native_setup=native.setup_interchange(u,native_plan,skeletal=m["mesh_type"]=="skeletal")
             backend="native_gltf"
             backend_note="Normalized glTF companion using stock native material instances"
         except (native.UnsupportedCompanion,AttributeError,TypeError,RuntimeError) as exc:
@@ -225,6 +240,7 @@ def import_bundle(manifest_path, destination="/Game/BlenderUEBridge", material_b
         kind=u.FBXImportType.FBXIT_SKELETAL_MESH if skeletal else u.FBXImportType.FBXIT_STATIC_MESH
         for k,v in {"automated_import_should_detect_type":False,"import_mesh":True,"import_as_skeletal":skeletal,"mesh_type_to_import":kind,"import_materials":False,"import_textures":False,"import_animations":False}.items():
             _set(opt,k,v)
+        character.configure_fbx(u,opt,m["mesh_type"],m.get("character"))
         outputs=_native_import(u,tools,bundle["files"][m["fbx"]],out+"/Geometry",opt)
         # Some importers only report a subset as top-level results; also find native dependencies.
         geo_paths=list(lib.list_assets(out+"/Geometry",recursive=True,include_folder=False))
@@ -238,6 +254,7 @@ def import_bundle(manifest_path, destination="/Game/BlenderUEBridge", material_b
         _checked(all(isinstance(mesh,expected_class) for mesh in meshes),"FBX import changed declared "+m["mesh_type"]+" mesh type; refusing to bind materials")
         if skeletal:
             _checked(all(_get(mesh,"skeleton") is not None for mesh in meshes),"Native skeletal import produced a mesh without a skeleton")
+        char_readback=character.read_character(u,meshes,list(geo.values()),m["character"]) if "character" in m else None
         slots={}
         all_names=set()
         for mesh in meshes:
@@ -249,10 +266,10 @@ def import_bundle(manifest_path, destination="/Game/BlenderUEBridge", material_b
         native_source=None
         if backend=="native_gltf":
             native_source=native.write_companion(native_plan,companion_dir)
-            mats,textures=native.import_companion(u,native_plan,native_setup,native_source,out+"/Materials")
+            mats,textures=native.import_companion(u,native_plan,native_setup,native_source,out+"/Materials",skeletal=skeletal)
         else:
             cache={}
-            mats={rec["name"]:_build_material(u,tools,out,rec,bundle["files"],cache) for rec in m["materials"]}
+            mats={rec["name"]:_build_material(u,tools,out,rec,bundle["files"],cache,skeletal=skeletal) for rec in m["materials"]}
             textures=list(cache.values())
         for mesh in meshes:
             key,rows,names=_slot_data(u,mesh)
@@ -268,7 +285,14 @@ def import_bundle(manifest_path, destination="/Game/BlenderUEBridge", material_b
         result={"schema_version":1,"state":"imported","digest":digest,"asset_root":out,"assets":assets,
                 "mesh_type":m["mesh_type"],"materials":{name:_object_path(v) for name,v in mats.items()},"mesh_slots":slots,
                 "textures":[_object_path(tex) for tex in textures],"warnings":list(m["warnings"]),"receipt":str(rp),
-                "material_backend_requested":material_backend,"material_backend":backend,"material_backend_note":backend_note}
+                "material_backend_requested":material_backend,"material_backend":backend,"material_backend_note":backend_note,
+                "skeletal_material_usage":skeletal}
+        if char_readback is not None:
+            result["character"]=char_readback
+        if "scene" in m:
+            # Informational source transforms only. No actors, levels or scene
+            # reconstruction are implied by this metadata.
+            result["scene_source"]=m["scene"]
         if native_source is not None:
             result["native_source"]=str(native_source)
         # Exclusive completion marker. Failed operations deliberately leave their private folder for inspection.

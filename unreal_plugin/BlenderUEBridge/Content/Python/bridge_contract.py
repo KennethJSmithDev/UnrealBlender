@@ -44,6 +44,55 @@ def dielectric_specular_to_ue(spec):
     _require(_number(ue,1),"Dielectric specular reflection exceeds UE Specular range")
     return ue
 
+def _label(value):
+    return isinstance(value,str) and bool(value.strip()) and len(value)<=255 and all(ord(c)>=32 for c in value)
+
+def _labels(items,allow_empty):
+    return isinstance(items,list) and (allow_empty or bool(items)) and len(items)<=4096 and all(_label(x) for x in items) and len({x.casefold() for x in items})==len(items)
+
+def validate_character(spec,mesh_type):
+    _require(mesh_type=="skeletal","Character metadata requires a skeletal mesh")
+    _require(isinstance(spec,dict) and set(spec)=={"armature","mesh","bones","morph_targets","animation"},"Invalid character metadata")
+    _require(_label(spec["armature"]) and _label(spec["mesh"]) and spec["armature"].casefold()!=spec["mesh"].casefold(),"Invalid character object names")
+    _require(_labels(spec["bones"],False) and _labels(spec["morph_targets"],True),"Invalid or ambiguous character bone/morph names")
+    _require(all(re.fullmatch(r"[A-Za-z0-9_]+",x) for x in spec["bones"]+spec["morph_targets"]),"Bone/morph names must be FBX-safe for exact native readback")
+    clip=spec["animation"]
+    if clip is not None:
+        _require(isinstance(clip,dict) and set(clip)=={"source_action","frame_start","frame_end","fps","expected_duration_seconds"},"Invalid animation metadata")
+        _require(_label(clip["source_action"]),"Invalid animation source action name")
+        a,b=clip["frame_start"],clip["frame_end"]
+        _require(type(a)==int and type(b)==int and 0<=a<b<=2147483647 and b-a+1<=10000,"Invalid animation frame range")
+        fps=clip["fps"]
+        duration=clip["expected_duration_seconds"]
+        _require(_number(fps,240) and fps>=1 and math.isclose(fps,round(fps),rel_tol=0,abs_tol=1e-6) and _number(duration,10000) and duration>0,"Invalid animation rate/duration")
+        _require(math.isclose(duration,(b-a)/fps,rel_tol=1e-6,abs_tol=1e-7),"Animation duration does not match frame range and FPS")
+    return spec
+
+def validate_scene(spec,character=None):
+    _require(isinstance(spec,dict) and set(spec)=={"unit_system","scale_length","fps","objects"},"Invalid scene source metadata")
+    _require(spec["unit_system"] in ("NONE","METRIC","IMPERIAL"),"Invalid source unit system")
+    _require(_number(spec["scale_length"]) and spec["scale_length"]>0 and _number(spec["fps"],240) and spec["fps"]>=1,"Invalid source scene scale/rate")
+    rows=spec["objects"]
+    _require(isinstance(rows,list) and 0<len(rows)<=4096,"Invalid source scene objects")
+    names={}
+    for row in rows:
+        _require(isinstance(row,dict) and set(row)=={"name","type","parent","matrix_world"},"Invalid source scene object record")
+        name=row["name"]
+        _require(_label(name) and name.casefold() not in names,"Invalid or ambiguous scene object name")
+        _require(row["type"] in ("MESH","ARMATURE"),"Invalid source scene object type")
+        _require(row["parent"] is None or (_label(row["parent"]) and row["parent"]!=name),"Invalid source scene parent")
+        matrix=row["matrix_world"]
+        _require(isinstance(matrix,list) and len(matrix)==16 and all(type(x) in (int,float) and math.isfinite(x) for x in matrix),"Invalid source row-major world matrix")
+        names[name.casefold()]=row
+    if character is not None:
+        for key,kind in (("armature","ARMATURE"),("mesh","MESH")):
+            row=names.get(character[key].casefold())
+            _require(row is not None and row["name"]==character[key] and row["type"]==kind,"Character object missing or conflicting in source scene metadata")
+        if character["animation"] is not None:
+            _require(math.isclose(spec["fps"],character["animation"]["fps"],rel_tol=1e-6,abs_tol=1e-7),"Scene and animation source FPS disagree")
+    return spec
+
+
 def _inside(root, rel):
     _require(isinstance(rel, str) and rel and len(rel) < 1024, "Invalid bundle path")
     _require(not PureWindowsPath(rel).drive and not PureWindowsPath(rel).root and not PurePosixPath(rel).is_absolute(), "Expected a relative bundle path")
@@ -61,6 +110,10 @@ def prepare_bundle(manifest_path):
     data = json.loads(p.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique)
     _require(isinstance(data, dict) and type(data.get("schema_version")) == int and data["schema_version"] == 1, "Unsupported schema_version")
     _require(data.get("mesh_type") in ("static","skeletal"), "Expected an explicit static or skeletal mesh_type")
+    if "character" in data:
+        validate_character(data["character"],data["mesh_type"])
+    if "scene" in data:
+        validate_scene(data["scene"],data.get("character"))
     root = p.parent
     fbx = data.get("fbx")
     fp = _inside(root, fbx)

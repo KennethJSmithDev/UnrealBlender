@@ -199,12 +199,93 @@ class BundleFixture(unittest.TestCase):
             with self.subTest(names=names):
                 d=copy.deepcopy(self.doc);d["materials"]=[material(n) for n in names]
                 self.assert_invalid(d)
+    def character_scene(self):
+        doc=copy.deepcopy(self.doc);doc["mesh_type"]="skeletal"
+        doc["character"]={"armature":"MotionRig","mesh":"MotionVest","bones":["Root","Upper"],
+            "morph_targets":["RaiseTip"],"animation":{"source_action":"UpperWave","frame_start":1,"frame_end":25,
+                "fps":24.,"expected_duration_seconds":1.}}
+        matrix=[1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.]
+        doc["scene"]={"unit_system":"METRIC","scale_length":1.,"fps":24.,
+            "objects":[{"name":"MotionRig","type":"ARMATURE","parent":None,"matrix_world":matrix},
+                       {"name":"MotionVest","type":"MESH","parent":"MotionRig","matrix_world":matrix}]}
+        return doc
+    def test_character_scene_optional_metadata_roundtrips_and_is_identity_bound(self):
+        before=self.check()
+        self.assertNotIn("character",before["manifest"]);self.assertNotIn("scene",before["manifest"])
+        doc=self.character_scene();actual=self.check(doc)
+        self.assertEqual(actual["manifest"],doc)
+        self.assertNotEqual(before["digest"],actual["digest"])
+        doc["character"]["animation"]["source_action"]="OtherWave"
+        self.assertNotEqual(self.check(doc)["digest"],actual["digest"])
+        doc["character"]["animation"]=None
+        self.assertEqual(self.check(doc)["manifest"]["character"]["morph_targets"],["RaiseTip"])
+        static=copy.deepcopy(self.doc);static["scene"]=doc["scene"]
+        static["scene"]["objects"]=[{"name":"Stage","type":"MESH","parent":None,
+                                      "matrix_world":doc["scene"]["objects"][0]["matrix_world"]}]
+        self.assertEqual(self.check(static)["manifest"],static)
+    def test_character_malformed_descriptor_rejected_before_import(self):
+        doc=self.character_scene()
+        for key,bad in [("armature",""),("mesh",None),("bones",[]),("bones",["Root","root"]),
+                        ("morph_targets",["RaiseTip","raisetip"]),("morph_targets",["Bad Target"]),
+                        ("animation",{}),("animation",True),("unknown_field",True)]:
+            with self.subTest(key=key,bad=bad):
+                d=copy.deepcopy(doc);d["character"][key]=bad
+                self.assert_invalid(d)
+        for key in doc["character"]:
+            with self.subTest(missing=key):
+                d=copy.deepcopy(doc);del d["character"][key];self.assert_invalid(d)
+        doc["mesh_type"]="static";self.assert_invalid(doc)
+    def test_animation_invalid_range_fps_or_duration_rejected(self):
+        doc=self.character_scene()
+        for key,bad in [("source_action",""),("frame_start",-1),("frame_start",1.1),("frame_start",True),
+                        ("frame_end",1),("frame_end",10001),("fps",0),("fps",241),("fps",29.97),
+                        ("fps",float("nan")),("expected_duration_seconds",0),("expected_duration_seconds",1.5)]:
+            with self.subTest(key=key,bad=bad):
+                d=copy.deepcopy(doc);clip=d["character"]["animation"];clip[key]=bad
+                if (key!="expected_duration_seconds" and type(clip["frame_start"]) in (int,float)
+                        and type(clip["frame_end"]) in (int,float) and type(clip["fps"]) in (int,float)
+                        and clip["fps"]>0):
+                    delta=(clip["frame_end"]-clip["frame_start"])/clip["fps"]
+                    clip["expected_duration_seconds"]=delta
+                self.assert_invalid(d)
+    def test_scene_invalid_names_and_transform_values_rejected(self):
+        doc=self.character_scene()
+        for key,bad in [("unit_system","UNKNOWN"),("scale_length",0),("scale_length",float("inf")),
+                        ("fps",0),("fps",float("nan")),("objects",[]),("unknown_field",True)]:
+            with self.subTest(key=key,bad=bad):
+                d=copy.deepcopy(doc);d["scene"][key]=bad;self.assert_invalid(d)
+        for key,bad in [("name","MotionRig"),("name","Other"),("type","LIGHT"),("parent",True),
+                        ("matrix_world",[1.]*15),("matrix_world",[1.]*15+[float("inf")]),
+                        ("matrix_world",[1.]*15+[True]),("unrecognized",{})]:
+            with self.subTest(key=key,bad=bad):
+                d=copy.deepcopy(doc);d["scene"]["objects"][1][key]=bad;self.assert_invalid(d)
     def test_directory_link_cannot_escape_bundle(self):
         link=self.bundle/"linked-assets"
         try: link.symlink_to(self.base,target_is_directory=True)
         except OSError as e: self.skipTest("directory symlink unavailable: "+str(e))
         self.tex(path="linked-assets/outside.png");self.assert_invalid()
 
+
+class SchemaSyncTests(unittest.TestCase):
+    def test_optional_character_and_scene_schema_match_emitted_record_shape(self):
+        schema=json.loads((ROOT/"manifest.schema.json").read_text(encoding="utf8"))
+        self.assertNotIn("character",schema["required"]);self.assertNotIn("scene",schema["required"])
+        self.assertEqual(schema["properties"]["character"]["$ref"],"#/$defs/character")
+        self.assertEqual(schema["properties"]["scene"]["$ref"],"#/$defs/scene")
+        defs=schema["$defs"]
+        for record,wanted in (("character",{"armature","mesh","bones","morph_targets","animation"}),
+                              ("animation",{"source_action","frame_start","frame_end","fps","expected_duration_seconds"}),
+                              ("scene",{"unit_system","scale_length","fps","objects"}),
+                              ("scene_object",{"name","type","parent","matrix_world"})):
+            self.assertEqual(set(defs[record]["properties"]),wanted)
+            self.assertEqual(set(defs[record]["required"]),wanted)
+            self.assertIs(defs[record]["additionalProperties"],False)
+        self.assertEqual(schema["allOf"][0]["if"]["required"],["character"])
+        self.assertEqual(schema["allOf"][0]["then"]["properties"]["mesh_type"]["const"],"skeletal")
+        self.assertEqual(defs["animation"]["properties"]["fps"]["maximum"],240)
+        self.assertEqual(defs["native_identifier"]["pattern"],"^[A-Za-z0-9_]+$")
+        self.assertEqual(defs["scene_object"]["properties"]["matrix_world"]["minItems"],16)
+        self.assertEqual(defs["scene_object"]["properties"]["matrix_world"]["maxItems"],16)
 
 class SlotMatchingTests(unittest.TestCase):
     def test_imported_names_not_array_order(self):

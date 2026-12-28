@@ -23,6 +23,10 @@ class UObject:
     def set_editor_property(self,k,v): self.props[k]=v
     def get_editor_property(self,k):return self.props[k]
 
+def fbx_ui():
+    opt=UObject();opt.props.update(skeletal_mesh_import_data=UObject(),anim_sequence_import_data=UObject())
+    return opt
+
 class Constant(UObject):pass
 class Vector(UObject):pass
 class Sample(UObject):pass
@@ -46,7 +50,7 @@ class Tools:
     def create_asset(self,name,folder,cls,factory):return cls(folder+"/"+name+"."+name)
 
 class MEL:
-    def __init__(self):self.created=[];self.connections=[];self.properties={};self.recompiled=[]
+    def __init__(self):self.created=[];self.connections=[];self.properties={};self.recompiled=[];self.material_usage_calls=[];self.events=[]
     def create_material_expression(self,mat,cls,x,y):
         e=cls();self.created.append(e);return e
     def connect_material_expressions(self,src,out,dst,inp):
@@ -54,7 +58,10 @@ class MEL:
     def connect_material_property(self,node,port,prop):
         self.properties[prop]=(node,port);return True
     def get_material_property_input_node(self,mat,prop):return self.properties[prop][0]
-    def recompile_material(self,mat):self.recompiled.append(mat)
+    def recompile_material(self,mat):self.recompiled.append(mat);self.events.append(("compile",mat))
+    def has_material_usage(self,mat,flag):return mat.props.get("used_with_skeletal_mesh",False)
+    def set_base_material_usage(self,mat,flag,value):
+        self.material_usage_calls.append((mat,flag,value));self.events.append(("usage",mat));mat.props["used_with_skeletal_mesh"]=value
 
 class AdapterTests(unittest.TestCase):
     def setUp(self):
@@ -66,7 +73,8 @@ class AdapterTests(unittest.TestCase):
             Texture2D=Texture,TextureAddress=N(TA_WRAP="wrap",TA_CLAMP="clamp"),TextureCompressionSettings=N(TC_NORMALMAP="normalmap",TC_DEFAULT="default",TC_MASKS="masks"),
             BlendMode=N(BLEND_TRANSLUCENT="translucent"),
             TranslucencyLightingMode=N(TLM_SURFACE_PER_PIXEL_LIGHTING="surface"),LinearColor=lambda *c:tuple(c),
-            StaticMesh=StaticMesh,SkeletalMesh=SkeletalMesh)
+            StaticMesh=StaticMesh,SkeletalMesh=SkeletalMesh,
+            MaterialUsage=N(MATUSAGE_SKELETAL_MESH="skeletal"))
         self.root="/Game/Bridge/B_012345"
     def native(self,u,tools,source,out,options=None):return [Texture(out+"/Tex.Tex")]
 
@@ -89,6 +97,24 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(port,"")
         expected=((1.45-1)/(1.45+1))**2*2*.37/.08
         self.assertAlmostEqual(expr.props["r"],expected,places=10)
+
+    def test_skeletal_usage_enabled_before_compile_and_verified_repeat(self):
+        m=bridge._build_material(self.u,self.tools,self.root,material(),{}, {},skeletal=True)
+        self.assertEqual(self.mel.material_usage_calls,[(m,"skeletal",True)])
+        self.assertEqual(self.mel.events,[("usage",m),("compile",m)])
+        # A material whose enable API did nothing cannot claim preparation.
+        self.mel.set_base_material_usage=lambda *a:None
+        with self.assertRaisesRegex(RuntimeError,"usage flag did not persist"):
+            bridge._build_material(self.u,self.tools,self.root,material(),{}, {},skeletal=True)
+        self.assertEqual(self.lib.saves,[m.path])
+    def test_skeletal_usage_legacy_graph_api_never_changes_parent(self):
+        # Old stock graph-only route can use the Material property; absent MO
+        # capability must not create false-positive usage on an instance.
+        from bridge_usage import enable_skeletal_usage
+        m=Material();m.props["used_with_skeletal_mesh"]=False
+        old=N(Material=Material,MaterialEditingLibrary=N())
+        enable_skeletal_usage(old,m)
+        self.assertTrue(m.props["used_with_skeletal_mesh"])
 
     def test_shader_compile_error_stops_before_save(self):
         self.mel.recompile_material=lambda mat:["mock shader error"]
@@ -149,6 +175,11 @@ class AdapterTests(unittest.TestCase):
                      assets=[mat.path,mesh.path],mesh_slots={mesh.path:["Jacket"]},mesh_type="skeletal")
         result=bridge._verify_repeat(self.u,receipt,self.root,"0"*64,["Jacket"],"skeletal")
         self.assertEqual(result["state"],"already_imported");self.assertFalse(self.lib.saves)
+        receipt["skeletal_material_usage"]=True
+        with self.assertRaisesRegex(RuntimeError,"Skeletal material usage changed"):
+            bridge._verify_repeat(self.u,receipt,self.root,"0"*64,["Jacket"],"skeletal")
+        mat.props["used_with_skeletal_mesh"]=True
+        self.assertEqual(bridge._verify_repeat(self.u,receipt,self.root,"0"*64,["Jacket"],"skeletal")["state"],"already_imported")
         row.props["material_interface"]=Material("/Game/User/HandEdited.HandEdited")
         with self.assertRaises(RuntimeError):bridge._verify_repeat(self.u,receipt,self.root,"0"*64,["Jacket"],"skeletal")
         row.props["material_interface"]=mat
@@ -179,7 +210,7 @@ class AdapterTests(unittest.TestCase):
             (path.parent/"scene.fbx").write_bytes(b"offline native-call stub")
             self.u.Paths=N(convert_relative_path_to_full=lambda x:x,project_saved_dir=lambda:tmp+"/Saved")
             self.u.AssetToolsHelpers=N(get_asset_tools=lambda:self.tools)
-            self.u.FbxImportUI=UObject
+            self.u.FbxImportUI=fbx_ui
             self.u.FBXImportType=N(FBXIT_STATIC_MESH="static",FBXIT_SKELETAL_MESH="skeletal")
             self.u.log=self.u.log_warning=self.u.log_error=lambda _:None
             self.native_flags=None
@@ -212,6 +243,8 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(self.native_flags["mesh_type_to_import"],"static")
         self.assertEqual(receipt["mesh_type"],"static")
         self.assertEqual(receipt["state"],"imported")
+        self.assertFalse(receipt["skeletal_material_usage"])
+        self.assertEqual(self.mel.material_usage_calls,[])
 
     def test_skeletal_import_declares_skeletal_and_records_receipt(self):
         receipt=self._simulate_import("skeletal",SkeletalMesh)
@@ -227,7 +260,7 @@ class AdapterTests(unittest.TestCase):
         (path.parent/"scene.fbx").write_bytes(b"; offline FBX orchestration spy")
         self.u.Paths=N(convert_relative_path_to_full=lambda x:x,project_saved_dir=lambda:tmp.name+"/Saved")
         self.u.AssetToolsHelpers=N(get_asset_tools=lambda:self.tools)
-        self.u.FbxImportUI=UObject
+        self.u.FbxImportUI=fbx_ui
         self.u.FBXImportType=N(FBXIT_STATIC_MESH="static",FBXIT_SKELETAL_MESH="skeletal")
         self.u.log=self.u.log_warning=self.u.log_error=lambda _:None
         def actual(u,tools,source,out,options=None):
@@ -269,10 +302,10 @@ class AdapterTests(unittest.TestCase):
         self.assertIn("MP_SPECULAR",self.mel.properties)
     def test_native_success_uses_one_fbx_and_retains_backend_on_repeat(self):
         path,actual=self._backend_fixture()
-        def setup(u,plan):
+        def setup(u,plan,skeletal=False):
             self.assertFalse(self.lib.dirs)
             return object()
-        def companion(u,plan,opts,source,out):
+        def companion(u,plan,opts,source,out,skeletal=False):
             self.assertTrue(source.exists())
             self.assertTrue(any(p.startswith("/Game/BlenderUEBridge/") for p in self.lib.dirs))
             m=Material(out+"/M_Jacket.M_Jacket");self.lib.assets[m.path]=m

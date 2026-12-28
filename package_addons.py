@@ -8,7 +8,9 @@ OUT = ROOT / "dist"
 PACKAGES = {
     "blender_ue_bridge.zip": (
         ROOT / "blender_addon" / "blender_ue_bridge",
-        ["__init__.py", "pbr_export.py", "bake_channels.py"],
+        # scene_export.py is experimental source-only until native scene
+        # reconstruction is qualified; it is not part of the install ZIP.
+        ["__init__.py", "pbr_export.py", "bake_channels.py", "character_transfer.py"],
     ),
     "BlenderUEBridge.zip": (
         ROOT / "unreal_plugin" / "BlenderUEBridge",
@@ -17,6 +19,9 @@ PACKAGES = {
             "Content/Python/blender_ue_bridge.py",
             "Content/Python/bridge_contract.py",
             "Content/Python/bridge_native.py",
+            "Content/Python/bridge_character.py",
+            "Content/Python/bridge_usage.py",
+            "Content/Python/bridge_materialx.py",
             "Content/Python/bridge_menu.py",
             "Content/Python/init_unreal.py",
         ],
