@@ -1,0 +1,327 @@
+{
+  "classification": "Development qualification; source only; no private donor names, locations, identifiers, images, meshes, materials or binaries.",
+  "base_git_commit": "b2e225f7aa5d7e7a210938b2301bddf74d182ed4",
+  "host_versions": {
+    "blender": "5.3.1",
+    "unreal": "5.9.0-61469031+++UE5+Release-5.9",
+    "stock_clean_install_tested": false
+  },
+  "final_source_sha256": {
+    "blender_addon/blender_ue_bridge/bake_channels.py": "19a65355d93662653e702ff992538d4d1584006a47112404d53eaa9493f401fa",
+    "blender_addon/blender_ue_bridge/pbr_export.py": "61c544c566307b78d268f2a54c68bb272d93fb6b1397d7d1b6d4cc9d19c23ba2",
+    "tests/test_bake_channels.py": "d00ecd912819431d422f303b78b167c1193d8bf8a03a535ba0485fca770cacbd",
+    "tests/test_export_graph.py": "8cd38fcd3d6919d6db34404f2422c8be49aec68688a3e8d0ab4af8318547604d",
+    "tests/blender_mapping_fixture.py": "51ccb5e6f6ad43faaa36375ea97c945bf4dede760e8358ca6cd69ecca1b05d2b",
+    "tests/blender_mix_fixture.py": "7a12b5470f1c269a944ce7d5a95157986bedbb1fb20f9d97da8880ad3ad54047"
+  },
+  "native_unreal_adapter_sha256": {
+    "blender_ue_bridge.py": "f18a60be598bd8b3aec3b8a1799fc37589fcd2ca39ca5000baa916ca0765705f",
+    "bridge_character.py": "2639734092a78707538ff3d70ddb12f1d957c442d7916a26a70d81f7dc7dd0f7",
+    "bridge_contract.py": "c8a95e7b2cdc62ffdfa5ae920714bda310a5ca217efe78a8f3b339988e634c30",
+    "bridge_materialx.py": "ed8e901fc97b82342ba450a021666680f9c2d02478315b7fcbeb5bb5376f6a00",
+    "bridge_menu.py": "d3c507c17fcb0e9fb7061b40a6c7e0763da5b0f87fc6efb0a79b3560ea71cb51",
+    "bridge_native.py": "4af3a69b18bd3a0e9f7eee9e3809977816f40dea6f67069a3c01b684133e54de",
+    "bridge_usage.py": "093e9f430e3f64d70ba77c85198b27defdd293ab64a83cbb83850964755b1e26",
+    "init_unreal.py": "83d34558add7e0d3b7c941c23653225ec7bcdecaee1a88abff8cb4d69b15b246"
+  },
+  "stage_source_boundaries": {
+    "first_mapping_oracle": {
+      "bake_channels_sha256": "8c7dd6c3331caad2316c5edf52591ac016130c3b5f604369f56d54255e2eb770",
+      "pbr_export_sha256": "884f3d209ae0704b261f4663d8fb7234933ed9c65f99b79f90133948cd24c3e1"
+    },
+    "mapping_plus_mix_oracle": {
+      "bake_channels_sha256": "19a65355d93662653e702ff992538d4d1584006a47112404d53eaa9493f401fa",
+      "pbr_export_sha256": "884f3d209ae0704b261f4663d8fb7234933ed9c65f99b79f90133948cd24c3e1"
+    },
+    "static_identity_and_scalar_bake": {
+      "bake_channels_sha256": "19a65355d93662653e702ff992538d4d1584006a47112404d53eaa9493f401fa",
+      "pbr_export_sha256": "61c544c566307b78d268f2a54c68bb272d93fb6b1397d7d1b6d4cc9d19c23ba2"
+    }
+  },
+  "blender_proofs": {
+    "synthetic_POINT_mapping": {
+      "resolution": [
+        32,
+        32
+      ],
+      "repeat_runs": 2,
+      "pixels_per_run": 1024,
+      "max_srgb8_error": 1,
+      "png_sha256": "763f208e009e521c66db69f89a27f5b088ab10ab9b7e75d5b9bba9bb60d2a87d",
+      "repeat_identical": true,
+      "source_unchanged": true,
+      "normal_transform_not_admitted": true
+    },
+    "synthetic_uniform_RGBA_mix": {
+      "mode": "MIX",
+      "static_unlinked_factor_only": true,
+      "blender_only": true,
+      "factors": [
+        {
+          "factor": 0.0,
+          "pixels": 1024,
+          "max_srgb8_error": 1,
+          "sha256": "763f208e009e521c66db69f89a27f5b088ab10ab9b7e75d5b9bba9bb60d2a87d"
+        },
+        {
+          "factor": 0.5,
+          "pixels": 1024,
+          "max_srgb8_error": 1,
+          "sha256": "007f0d33d553eeec9e1696eea0cd34d81651ee6c4cb0083fc410805c1f453360"
+        },
+        {
+          "factor": 1.0,
+          "pixels": 1024,
+          "max_srgb8_error": 0,
+          "sha256": "09fec47e76790c4d2ec61a96145f7dd10f1978e1c2a4952c2e318d5ce55ac87d"
+        }
+      ],
+      "strict_without_bake_rejected": true,
+      "non_MIX_blend_rejected": true,
+      "non_RGBA_type_rejected": true
+    },
+    "private_static_representative": {
+      "vertices": 128,
+      "source_polygons": 110,
+      "relinked_image_datablocks": 5,
+      "unique_relinked_texture_files_exact_vendor_bytes": 3,
+      "source_unchanged": true,
+      "autoexec_disabled": true,
+      "strict_color_to_scalar_rejected": true,
+      "identity_mapping": {
+        "vector_type": "POINT",
+        "location": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "direct_roles": {
+        "base_color": {
+          "color_space": "sRGB",
+          "channel": "rgb",
+          "addressing": "wrap"
+        },
+        "normal": {
+          "color_space": "Linear",
+          "channel": "rgb",
+          "addressing": "wrap"
+        }
+      },
+      "shared_baked_roles": [
+        "metallic",
+        "roughness"
+      ],
+      "shared_scalar_texture": {
+        "color_space": "Linear",
+        "channel": "r",
+        "addressing": "clamp",
+        "resolution": [
+          256,
+          256
+        ]
+      },
+      "unique_textures": 3,
+      "explicit_bake_warnings": 2
+    }
+  },
+  "unreal_native_cases": [
+    {
+      "case": "bounded_private_skeletal_representative",
+      "whole_or_bounded": "bounded",
+      "mesh_type": "skeletal",
+      "native_package_count": 4,
+      "native_packages_bytes": 1991121,
+      "asset_class_counts": {
+        "SkeletalMesh": 1,
+        "Skeleton": 1,
+        "Material": 1,
+        "Texture2D": 1
+      },
+      "material_count": 1,
+      "geometry": {
+        "lod0_render_verts": 8876,
+        "lod0_sections": 1
+      },
+      "bone_counts": {
+        "source": 70,
+        "native_distinct": 71
+      },
+      "compile_error_expressions": 0,
+      "shader_stats": {
+        "num_vertex_shader_instructions": 249,
+        "num_pixel_shader_instructions": 268,
+        "num_samplers": 4
+      },
+      "skeletal_usage": true,
+      "specular_readback": {
+        "expected": 0.08433985964909833,
+        "actual": 0.08433985710144043
+      },
+      "textures": [
+        {
+          "dimensions": [
+            256,
+            256
+          ],
+          "sRGB": true,
+          "normal_compression": false,
+          "flip_green": false,
+          "address_x": "clamp",
+          "address_y": "clamp"
+        }
+      ],
+      "repeat_import_byte_exact": true,
+      "repeat_status": "already_imported",
+      "bounded_bake_warning_count": 1,
+      "elapsed_script_seconds": 20.016
+    },
+    {
+      "case": "synthetic_POINT_mapping_plane",
+      "whole_or_bounded": "whole",
+      "mesh_type": "static",
+      "native_package_count": 3,
+      "native_packages_bytes": 90365,
+      "asset_class_counts": {
+        "StaticMesh": 1,
+        "Material": 1,
+        "Texture2D": 1
+      },
+      "material_count": 1,
+      "geometry": {
+        "lod0_render_triangles": 2
+      },
+      "bone_counts": null,
+      "compile_error_expressions": 0,
+      "shader_stats": {
+        "num_vertex_shader_instructions": 140,
+        "num_pixel_shader_instructions": 268,
+        "num_samplers": 4
+      },
+      "skeletal_usage": false,
+      "specular_readback": null,
+      "textures": [
+        {
+          "dimensions": [
+            32,
+            32
+          ],
+          "sRGB": true,
+          "normal_compression": false,
+          "flip_green": false,
+          "address_x": "clamp",
+          "address_y": "clamp"
+        }
+      ],
+      "repeat_import_byte_exact": true,
+      "repeat_status": "already_imported",
+      "bounded_bake_warning_count": 1,
+      "elapsed_script_seconds": 13.592
+    },
+    {
+      "case": "bounded_private_static_representative",
+      "whole_or_bounded": "bounded",
+      "mesh_type": "static",
+      "native_package_count": 5,
+      "native_packages_bytes": 7077537,
+      "asset_class_counts": {
+        "StaticMesh": 1,
+        "Material": 1,
+        "Texture2D": 3
+      },
+      "material_count": 1,
+      "geometry": {
+        "lod0_render_triangles": 213
+      },
+      "bone_counts": null,
+      "compile_error_expressions": 0,
+      "shader_stats": {
+        "num_vertex_shader_instructions": 140,
+        "num_pixel_shader_instructions": 277,
+        "num_samplers": 6
+      },
+      "skeletal_usage": false,
+      "specular_readback": null,
+      "textures": [
+        {
+          "dimensions": [
+            2048,
+            2048
+          ],
+          "sRGB": true,
+          "normal_compression": false,
+          "flip_green": false,
+          "address_x": "wrap",
+          "address_y": "wrap"
+        },
+        {
+          "dimensions": [
+            256,
+            256
+          ],
+          "sRGB": false,
+          "normal_compression": false,
+          "flip_green": false,
+          "address_x": "clamp",
+          "address_y": "clamp"
+        },
+        {
+          "dimensions": [
+            2048,
+            2048
+          ],
+          "sRGB": false,
+          "normal_compression": true,
+          "flip_green": true,
+          "address_x": "wrap",
+          "address_y": "wrap"
+        }
+      ],
+      "repeat_import_byte_exact": true,
+      "repeat_status": "already_imported",
+      "bounded_bake_warning_count": 2,
+      "elapsed_script_seconds": 16.605
+    }
+  ],
+  "offline_tests": {
+    "total": 153,
+    "passed": 150,
+    "skips": 3,
+    "failures": 0,
+    "errors": 0
+  },
+  "local_install_archive_measurements": {
+    "blender_ue_bridge.zip": {
+      "bytes": 20523,
+      "sha256": "fd9e0dd9e628b77d60d6408acfde3070e42ff1b4395525c0b118590f1690ff83",
+      "member_count": 4,
+      "crc": true,
+      "exact_source_members": true
+    },
+    "BlenderUEBridge.zip": {
+      "bytes": 29001,
+      "sha256": "43a8e463430deb9c5d010db7a811668189ab460fe96cf3c7d63cf506a4880e77",
+      "member_count": 9,
+      "crc": true,
+      "exact_source_members": true
+    }
+  },
+  "package_compilation_and_extracted_imports": true,
+  "limitations": [
+    "Bounded private representatives only; no full asset set or arbitrary graph coverage.",
+    "RGBA MIX is Blender snapshot evidence, not native Unreal visual qualification.",
+    "No rendered Blender/UE A/B, tangent-space DX/GL visual parity, full topology/pose/animation/groom/scene parity, or clean stock installation proof.",
+    "UV0-domain bake remains [0,1]; exact identity native pass-through does not relax normal strength/space/color, scalar luminance or linked-parameter checks.",
+    "No source donor data or proprietary asset payloads are distributed. Native authoring/test outputs remain private."
+  ]
+}

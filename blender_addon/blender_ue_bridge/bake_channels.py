@@ -19,7 +19,7 @@ MAX_CHANNELS = 16
 _ROLES = {"base_color", "emissive", "roughness", "metallic", "opacity"}
 _COLOR = {"base_color", "emissive"}
 _NODES = {"TEX_COORD", "UVMAP", "TEX_NOISE", "TEX_IMAGE", "VALTORGB",
-          "MATH", "VALUE", "RGB", "REROUTE", "SEPARATE_COLOR", "SEPRGB"}
+          "MATH", "VALUE", "RGB", "REROUTE", "SEPARATE_COLOR", "SEPRGB", "MAPPING", "MIX"}
 
 
 def _resolution(size):
@@ -63,11 +63,66 @@ def validate_source(socket, uv_layers):
         if node.type not in _NODES or getattr(node, "mute", False):
             raise UnsupportedGraph("unsupported procedural bake node: " + node.type)
         active.add(mark)
+        inputs = getattr(node, "inputs", ())
+        children = tuple(inputs.values() if hasattr(inputs, "values") else inputs)
         if node.type in ("TEX_COORD", "UVMAP"):
             if output.name != "UV" or getattr(node, "from_instancer", False):
                 raise UnsupportedGraph("baking only supports first-layer UV coordinates")
             if node.type == "UVMAP":
                 _canon_uv(uv_layers, getattr(node, "uv_map", "") or None)
+        elif node.type == "MAPPING":
+            # Retain Blender's transform order in Cycles. A plain point transform
+            # of UV0 can be sampled on the same proxy; object/instancer vectors
+            # and linked transform parameters are outside this bounded subset.
+            if getattr(node, "vector_type", None) != "POINT" or output.name != "Vector":
+                raise UnsupportedGraph("baking supports only a POINT Mapping Vector output")
+            vector = node.inputs.get("Vector")
+            links_in = tuple(vector.links) if vector is not None and vector.is_linked else ()
+            if (len(links_in) != 1 or links_in[0].from_node.type not in ("TEX_COORD", "UVMAP")
+                    or links_in[0].from_socket.name != "UV"):
+                raise UnsupportedGraph("Mapping requires a direct UV0 coordinate link")
+            for field in ("Location", "Rotation", "Scale"):
+                param = node.inputs.get(field)
+                if param is None or param.is_linked:
+                    raise UnsupportedGraph("Mapping requires unlinked static transform parameters")
+                values = tuple(param.default_value)
+                if len(values) != 3 or not all(math.isfinite(v) for v in values):
+                    raise UnsupportedGraph("Mapping transform must contain finite XYZ values")
+        elif node.type == "MIX":
+            # Use Blender's actual color interpolation. The multi-type Mix
+            # node exposes duplicate socket names; identify the active RGBA
+            # interface exactly and reject any linked inactive alternatives.
+            if (getattr(node, "data_type", None) != "RGBA" or getattr(node, "blend_type", None) != "MIX"
+                    or getattr(node, "factor_mode", None) != "UNIFORM"
+                    or getattr(output, "identifier", None) != "Result_Color"
+                    or getattr(output, "type", None) != "RGBA"):
+                raise UnsupportedGraph("baking supports only uniform RGBA Mix color interpolation")
+            required = {"Factor_Float": "VALUE", "A_Color": "RGBA", "B_Color": "RGBA"}
+            selected = {}
+            for child in children:
+                ident = getattr(child, "identifier", None)
+                if ident in required:
+                    if ident in selected or getattr(child, "type", None) != required[ident] or not getattr(child, "enabled", False):
+                        raise UnsupportedGraph("unsupported RGBA Mix socket interface")
+                    selected[ident] = child
+                elif child.is_linked:
+                    raise UnsupportedGraph("RGBA Mix has linked inactive alternatives")
+            if set(selected) != set(required):
+                raise UnsupportedGraph("unavailable RGBA Mix socket interface")
+            fac = selected["Factor_Float"]
+            if fac.is_linked or not math.isfinite(fac.default_value) or not 0 <= fac.default_value <= 1:
+                raise UnsupportedGraph("RGBA Mix factor must be an unlinked finite value in [0,1]")
+            for name in ("A_Color", "B_Color"):
+                arg = selected[name]
+                if arg.is_linked:
+                    arg_links = tuple(arg.links)
+                    if len(arg_links) != 1 or getattr(arg_links[0].from_socket, "type", None) != "RGBA":
+                        raise UnsupportedGraph("RGBA Mix requires color inputs; implicit conversion is not admitted")
+                else:
+                    rgba = tuple(arg.default_value)
+                    if len(rgba) != 4 or any(not math.isfinite(v) or not 0 <= v <= 1 for v in rgba):
+                        raise UnsupportedGraph("RGBA Mix constants must be finite RGBA in [0,1]")
+            children = tuple(selected.values())
         elif node.type == "TEX_NOISE":
             vector = node.inputs.get("Vector")
             if getattr(node, "noise_dimensions", "3D") not in ("2D", "3D") or vector is None or not vector.is_linked:
@@ -89,8 +144,7 @@ def validate_source(socket, uv_layers):
             raise UnsupportedGraph("only RGB component separation is supported in baking")
         # Traversing every linked input is intentionally conservative, including
         # linked but inactive alternatives exposed by a shader node.
-        inputs = getattr(node, "inputs", ())
-        for child in inputs.values() if hasattr(inputs, "values") else inputs:
+        for child in children:
             visit_input(child, depth + 1)
         active.remove(mark)
         visited.add(mark)

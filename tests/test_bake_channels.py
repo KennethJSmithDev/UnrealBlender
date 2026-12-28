@@ -47,6 +47,72 @@ def decode_png(blob):
 
 
 class BakeGraphTests(unittest.TestCase):
+    def test_rgba_mix_admits_only_static_uniform_color_interface(self):
+        def inp(identifier, kind, value=None, linked=None, enabled=True):
+            socket=s(value, linked)
+            socket.identifier=identifier
+            socket.type=kind
+            socket.enabled=enabled
+            if linked:
+                socket.links[0].from_socket.type="RGBA"
+            return socket
+        img,out=image("sRGB")
+        factor=inp("Factor_Float","VALUE",.5)
+        a=inp("A_Color","RGBA",linked=(img,out))
+        b=inp("B_Color","RGBA",(0.8,0.6,0.4,1))
+        unused=inp("A_Vector","VECTOR",(0,0,0),enabled=False)
+        mix=N(type="MIX", data_type="RGBA", blend_type="MIX", factor_mode="UNIFORM",
+              inputs=[factor,a,b,unused])
+        root=s(link=(mix,"Result"))
+        output=root.links[0].from_socket
+        output.identifier="Result_Color";output.type="RGBA"
+        for f in (0.,.5,1.):
+            factor.default_value=f
+            self.assertEqual(bake.validate_source(root,UV),(img.image,))
+        for f in (-.1,1.1,float("nan"),float("inf")):
+            factor.default_value=f
+            with self.subTest(f=f),self.assertRaises(UnsupportedGraph):
+                bake.validate_source(root,UV)
+        factor.default_value=.5
+        for record,field,value in (
+            (mix,"data_type","VECTOR"),(mix,"blend_type","MULTIPLY"),(mix,"factor_mode","NON_UNIFORM"),
+            (output,"identifier","Result_Vector"),(output,"type","VECTOR"),
+            (a,"type","VECTOR"),(a,"enabled",False),(b,"default_value",(1,2,0,1)),
+            (b,"default_value",(0,0,float("nan"),1)),(unused,"is_linked",True),
+            (factor,"is_linked",True),(a.links[0].from_socket,"type","VALUE"),
+        ):
+            with patch.object(record,field,value),self.subTest(field=field,value=value),self.assertRaises(UnsupportedGraph):
+                bake.validate_source(root,UV)
+        with patch.object(mix,"inputs",[factor,b,unused]),self.assertRaises(UnsupportedGraph):
+            bake.validate_source(root,UV)
+        with patch.object(mix,"inputs",[factor,a,b,unused,b]),self.assertRaises(UnsupportedGraph):
+            bake.validate_source(root,UV)
+        img.image.source="SEQUENCE"
+        with self.assertRaises(UnsupportedGraph):
+            bake.validate_source(root,UV)
+
+    def test_static_point_mapping_from_uv0_reaches_original_image_validator(self):
+        uv=N(type="UVMAP", uv_map="UVMap", inputs={})
+        params={"Vector":s(link=(uv,"UV")), "Location":s((.2,.1,0)),
+                "Rotation":s((0,0,1)), "Scale":s((.5,.5,1))}
+        mapping=N(type="MAPPING",vector_type="POINT",inputs=params)
+        img,out=image("Non-Color");img.inputs["Vector"]=s(link=(mapping,"Vector"))
+        root=s(link=(img,out))
+        self.assertEqual(bake.validate_source(root,UV),(img.image,))
+        for kind in ("TEXTURE", "VECTOR", "NORMAL"):
+            mapping.vector_type=kind
+            with self.subTest(kind=kind),self.assertRaises(UnsupportedGraph):bake.validate_source(root,UV)
+        mapping.vector_type="POINT"
+        for field,val in (("Scale",s((1,1,float("nan")))),("Rotation",s((0,0,float("inf")))),
+                          ("Location",s(link=(uv,"UV"))), ("Vector",s()),
+                          ("Vector",s(link=(N(type="TEX_COORD",inputs={}),"Object")))):
+            with patch.dict(params,{field:val}),self.subTest(field=field),self.assertRaises(UnsupportedGraph):
+                bake.validate_source(root,UV)
+        uv.uv_map="UV1"
+        with self.assertRaises(UnsupportedGraph):bake.validate_source(root,UV)
+        uv.uv_map="UVMap";img.image.source="SEQUENCE"
+        with self.assertRaises(UnsupportedGraph):bake.validate_source(root,UV)
+
     def test_uv_noise_ramp_approved_and_nested_image_references_unique(self):
         output,uv,noise,ramp=uv_noise()
         self.assertEqual(bake.validate_source(output,UV),())

@@ -79,6 +79,62 @@ class ExportGraphTests(unittest.TestCase):
         self.shader.inputs["Normal"]=s(link=(normal,"Normal"))
         r,_=self.analyse()
         self.assertEqual(r["textures"]["normal"],{"color_space":"Linear","channel":"rgb","path":"textures/jacket.png"})
+    def test_identity_mapping_preserves_native_normal_and_original_repeat_sampling(self):
+        coord=N(type="UVMAP",uv_map="UVMap",inputs={})
+        mapping=N(type="MAPPING",vector_type="POINT",inputs={
+            "Vector":s(link=(coord,"UV")), "Location":s((0.,0.,0.)),
+            "Rotation":s((0.,0.,0.)), "Scale":s((1.,1.,1.)),
+        })
+        normal_tex,out=image("Non-Color")
+        normal_tex.inputs["Vector"]=s(link=(mapping,"Vector"))
+        normal=N(type="NORMAL_MAP",space="TANGENT",inputs={
+            "Color":s(link=(normal_tex,out)), "Strength":s(1.),
+        })
+        self.shader.inputs["Normal"]=s(link=(normal,"Normal"))
+        base_tex,out=image()
+        base_tex.inputs["Vector"]=s(link=(mapping,"Vector"))
+        self.shader.inputs["Base Color"]=s(link=(base_tex,out))
+        record,warnings=self.analyse()
+        self.assertEqual(warnings,[])
+        self.assertEqual(record["textures"]["normal"],{"color_space":"Linear","channel":"rgb","path":"textures/jacket.png"})
+        self.assertEqual(record["textures"]["base_color"],{"color_space":"sRGB","channel":"rgb","path":"textures/jacket.png"})
+        # Both native paths retain their default repeating sampler, not a
+        # finite clamp-to-domain bake, even when UV0 coordinates tile.
+        self.assertEqual(len(self.saved),2)
+        mapping.inputs["Vector"]=s(link=(N(type="TEX_COORD",inputs={}),"UV"))
+        self.assertFalse(self.analyse()[1])
+    def test_identity_mapping_does_not_relax_normal_coordinate_or_scalar_rules(self):
+        coord=N(type="UVMAP",uv_map="UVMap",inputs={})
+        params={"Vector":s(link=(coord,"UV")), "Location":s((0.,0.,0.)),
+                "Rotation":s((0.,0.,0.)), "Scale":s((1.,1.,1.))}
+        mapping=N(type="MAPPING",vector_type="POINT",inputs=params)
+        img,out=image("Non-Color");img.inputs["Vector"]=s(link=(mapping,"Vector"))
+        normal=N(type="NORMAL_MAP",space="TANGENT",inputs={"Color":s(link=(img,out)),"Strength":s(1.)})
+        self.shader.inputs["Normal"]=s(link=(normal,"Normal"))
+        for field,val in (("Location",s((1e-8,0,0))),("Rotation",s((0,0,float("nan")))),
+                          ("Scale",s((1.00000001,1,1))),("Scale",s(link=(coord,"UV"))),
+                          ("Vector",s()),("Vector",s(link=(coord,"Generated"))),
+                          ("Vector",s(link=(mapping,"Vector")))):
+            original=params[field];params[field]=val
+            try:
+                with self.subTest(field=field),self.assertRaises(pbr.UnsupportedGraph):
+                    self.analyse()
+            finally: params[field]=original
+        for item,field,val in ((mapping,"vector_type","TEXTURE"),(coord,"uv_map","UV1"),
+                               (normal,"space","OBJECT"),(img.image.colorspace_settings,"name","sRGB")):
+            original=getattr(item,field);setattr(item,field,val)
+            try:
+                with self.subTest(field=field),self.assertRaises(pbr.UnsupportedGraph):
+                    self.analyse()
+            finally: setattr(item,field,original)
+        coord.from_instancer=True
+        with self.assertRaises(pbr.UnsupportedGraph):self.analyse()
+        coord.from_instancer=False
+        normal.inputs["Strength"]=s(.75)
+        with self.assertRaises(pbr.UnsupportedGraph):self.analyse()
+        normal.inputs["Strength"]=s(1.)
+        self.shader.inputs["Roughness"]=s(link=(img,"Color"))
+        with self.assertRaisesRegex(pbr.UnsupportedGraph,"luminance"):self.analyse()
     def test_wrong_colorspace_normal_rejected(self):
         normal=N(type="NORMAL_MAP",space="TANGENT",inputs={"Color":s(link=image()),"Strength":s(1.)})
         self.shader.inputs["Normal"]=s(link=(normal,"Normal"))

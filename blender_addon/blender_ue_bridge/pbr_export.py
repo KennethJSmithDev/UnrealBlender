@@ -149,7 +149,22 @@ def _image_link(socket, role, uv_layers, grayscale_proof=None, frames=()):
     v = _socket(node, "Vector")
     named = None
     if v.is_linked:
-        coords, uv_out, _ = _linked(v, frames)
+        coords, uv_out, coord_frames = _linked(v, frames)
+        if coords.type == "MAPPING":
+            # An exact, static POINT identity does not transform texture UVs.
+            # This retains the original image sampling and tangent basis; do
+            # not approximate near-identity or evaluate any linked parameters.
+            if getattr(coords, "vector_type", None) != "POINT" or uv_out != "Vector":
+                raise UnsupportedGraph("only exact identity POINT Mapping can preserve native UV sampling")
+            for name, identity in (("Location", (0., 0., 0.)), ("Rotation", (0., 0., 0.)),
+                                   ("Scale", (1., 1., 1.))):
+                param = _socket(coords, name)
+                if param.is_linked or tuple(param.default_value) != identity:
+                    raise UnsupportedGraph("non-identity or linked Mapping parameters require baking")
+            vector = _socket(coords, "Vector")
+            if not vector.is_linked:
+                raise UnsupportedGraph("identity Mapping requires an explicit UV coordinate link")
+            coords, uv_out, _ = _linked(vector, coord_frames)
         if coords.type == "UVMAP" and uv_out == "UV" and not getattr(coords, "from_instancer", False):
             named = coords.uv_map or None
         elif coords.type != "TEX_COORD" or uv_out != "UV" or getattr(coords, "from_instancer", False):
