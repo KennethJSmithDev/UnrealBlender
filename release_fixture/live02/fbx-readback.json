@@ -1,0 +1,22 @@
+{
+  "passed": true,
+  "blender": "5.3.1",
+  "mesh": "BridgeVest",
+  "bones": [
+    "Root",
+    "Upper"
+  ],
+  "skin_influences": [
+    1,
+    1,
+    2,
+    2,
+    1,
+    1
+  ],
+  "slots": [
+    "Jacket",
+    "Trim"
+  ],
+  "uv_layers": 1
+}

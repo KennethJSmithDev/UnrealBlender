@@ -1,0 +1,180 @@
+"""Offline tests of the actual importer preflight and Blender-side manifest contract.
+
+Run: python -B -m unittest discover -s tests -v
+These tests do not instantiate Unreal or claim graphical/runtime qualification.
+"""
+from __future__ import annotations
+import copy
+import importlib.util
+import json
+import math
+import os
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+import zlib
+
+ROOT = Path(__file__).resolve().parents[1]
+UE_PY = ROOT/"unreal_plugin"/"BlenderUEBridge"/"Content"/"Python"
+sys.path.insert(0, str(UE_PY))
+import bridge_contract as contract
+
+
+def rgba_png(rgba=(128, 64, 192, 255)):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind+data)&0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB",1,1,8,6,0,0,0))
+            + chunk(b"IDAT",zlib.compress(b"\0"+bytes(rgba))) + chunk(b"IEND",b""))
+
+
+def material(name="Jacket"):
+    return dict(name=name,base_color=[.18,.4,.9,1],roughness=.35,metallic=.1,
+                emissive_color=[0,0,0],emissive_strength=0,opacity=1,textures={})
+
+
+def manifest():
+    return dict(schema_version=1,fbx="scene.fbx",mesh_type="static",materials=[material()],warnings=[])
+
+
+class BundleFixture(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="buemb-tests-")
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.bundle=self.base/"bundle"
+        self.bundle.mkdir()
+        (self.bundle/"scene.fbx").write_bytes(b"; FBX 7.4.0 project file\n; stub for non-rendering preflight only\n")
+        (self.bundle/"textures").mkdir()
+        (self.bundle/"textures"/"jacket.png").write_bytes(rgba_png())
+        (self.base/"outside.png").write_bytes(rgba_png((255,0,0,255)))
+        (self.base/"outside.fbx").write_bytes((self.bundle/"scene.fbx").read_bytes())
+        self.path=self.bundle/"manifest.json"
+        self.doc=manifest()
+    def check(self,doc=None):
+        self.path.write_text(json.dumps(self.doc if doc is None else doc),encoding="utf-8")
+        return contract.prepare_bundle(self.path)
+    def assert_invalid(self,doc=None):
+        with self.assertRaises(ValueError):
+            self.check(doc)
+    def tex(self, prop="base_color", path="textures/jacket.png", chan="rgb", space="sRGB"):
+        self.doc["materials"][0]["textures"][prop]={"path":path,"channel":chan,"color_space":space}
+
+    def test_constants_roundtrip_without_color_conversion(self):
+        got=self.check()
+        self.assertEqual(got["manifest"]["materials"][0],self.doc["materials"][0])
+        self.assertEqual(Path(got["files"]["scene.fbx"]).resolve(),(self.bundle/"scene.fbx").resolve())
+        self.assertRegex(got["digest"],r"^[0-9a-f]{64}$")
+
+    def test_texture_bytes_and_material_parameters_identify_repeat(self):
+        self.tex()
+        first=self.check()["digest"]
+        self.assertEqual(first,self.check()["digest"])
+        (self.bundle/"textures"/"jacket.png").write_bytes(rgba_png((129,64,192,255)))
+        changed=self.check()["digest"]
+        self.assertNotEqual(first,changed)
+        self.doc["materials"][0]["roughness"]=.43
+        self.assertNotEqual(changed,self.check()["digest"])
+
+    def test_mesh_bytes_participate_in_identity(self):
+        before=self.check()["digest"]
+        with (self.bundle/"scene.fbx").open("ab") as f: f.write(b"\n; changed\n")
+        self.assertNotEqual(before,self.check()["digest"])
+
+    def test_supported_channels_and_source_color_semantics(self):
+        self.tex()
+        self.tex("roughness",chan="g",space="Linear")
+        self.tex("metallic",chan="b",space="Linear")
+        self.tex("normal",chan="rgb",space="Linear")
+        self.tex("emissive",chan="rgb",space="sRGB")
+        self.tex("opacity",chan="a",space="Linear")
+        out=self.check()["manifest"]["materials"][0]["textures"]
+        self.assertEqual(out["base_color"]["color_space"],"sRGB")
+        self.assertEqual(out["roughness"]["channel"],"g")
+        self.assertEqual(out["normal"]["color_space"],"Linear")
+
+    def test_missing_inputs(self):
+        for key in ("schema_version","fbx","mesh_type","materials","warnings"):
+            with self.subTest(key=key):
+                d=copy.deepcopy(self.doc); del d[key]; self.assert_invalid(d)
+        self.doc["fbx"]="missing.fbx"; self.assert_invalid()
+
+    def test_reject_bad_json(self):
+        self.path.write_text("{invalid",encoding="utf-8")
+        with self.assertRaises(ValueError): contract.prepare_bundle(self.path)
+
+    def test_mesh_type_explicit_and_identity_bound(self):
+        before=self.check()["digest"]
+        self.assertEqual(self.check()["manifest"]["mesh_type"],"static")
+        self.doc["mesh_type"]="skeletal"
+        self.assertEqual(self.check()["manifest"]["mesh_type"],"skeletal")
+        self.assertNotEqual(before,self.check()["digest"])
+        for value in ("auto","Skeletal","",None,True,1,[],{}):
+            with self.subTest(value=value):
+                d=copy.deepcopy(self.doc);d["mesh_type"]=value; self.assert_invalid(d)
+
+    def test_reject_versions_and_top_level_types(self):
+        for value in (True,"1",0,2,None):
+            with self.subTest(value=value):
+                d=copy.deepcopy(self.doc);d["schema_version"]=value; self.assert_invalid(d)
+        for value in ([],None,42):
+            with self.subTest(value=value):
+                self.path.write_text(json.dumps(value),encoding="utf-8")
+                with self.assertRaises(ValueError): contract.prepare_bundle(self.path)
+
+    def test_fbx_outside_bundle_is_never_admitted(self):
+        for p in ("../outside.fbx",str((self.base/"outside.fbx").resolve()),"C:/private/scene.fbx","//host/share/scene.fbx"):
+            with self.subTest(path=p):
+                self.doc["fbx"]=p; self.assert_invalid()
+
+    def test_texture_outside_bundle_is_never_admitted(self):
+        for p in ("../outside.png","textures/../../outside.png",str((self.base/"outside.png").resolve())):
+            with self.subTest(path=p):
+                self.tex(path=p);self.assert_invalid()
+
+    def test_texture_absent(self):
+        self.tex(path="textures/missing.png");self.assert_invalid()
+
+    def test_invalid_texture_descriptors(self):
+        for field,bad in (("color_space","guess"),("channel","hue"),("path",None)):
+            with self.subTest(field=field):
+                self.tex();self.doc["materials"][0]["textures"]["base_color"][field]=bad;self.assert_invalid()
+        self.doc=manifest();self.tex(prop="unrecognized");self.assert_invalid()
+
+    def test_material_number_types_and_limits(self):
+        for field,bad in (("roughness",1.01),("metallic",-.01),("opacity",True),("emissive_strength",-1),
+                          ("emissive_strength",float("nan")),("roughness",float("inf")),("metallic","1")):
+            with self.subTest(field=field,bad=bad):
+                d=copy.deepcopy(self.doc);d["materials"][0][field]=bad;self.assert_invalid(d)
+
+    def test_color_shapes_and_material_set(self):
+        for value in ([],[0,1,0],[-.1,1,1,1],[1,1,1,2],[None,1,1,1]):
+            with self.subTest(value=value):
+                d=copy.deepcopy(self.doc);d["materials"][0]["base_color"]=value;self.assert_invalid(d)
+        for mats in ([],[material(),material()]):
+            with self.subTest(mats=mats):
+                d=copy.deepcopy(self.doc);d["materials"]=mats;self.assert_invalid(d)
+
+    def test_directory_link_cannot_escape_bundle(self):
+        link=self.bundle/"linked-assets"
+        try: link.symlink_to(self.base,target_is_directory=True)
+        except OSError as e: self.skipTest("directory symlink unavailable: "+str(e))
+        self.tex(path="linked-assets/outside.png");self.assert_invalid()
+
+
+class SlotMatchingTests(unittest.TestCase):
+    def test_imported_names_not_array_order(self):
+        out=contract.match_slots(["Skin","Jacket"],[("Jacket","Slot0"),("Skin","Slot1")])
+        self.assertEqual(out,["Jacket","Skin"])
+
+    def test_unmatched_never_positional(self):
+        with self.assertRaises(ValueError):
+            contract.match_slots(["Skin","Jacket"],[("Missing","Unrelated"),("Skin","Skin")])
+
+    def test_completely_blank_slots_rejected(self):
+        with self.assertRaises(ValueError): contract.match_slots(["Skin"],[("","")])
+
+
+if __name__=="__main__":
+    unittest.main()

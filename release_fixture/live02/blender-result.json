@@ -1,0 +1,20 @@
+{
+  "passed": true,
+  "blender": "5.3.1",
+  "addon_registration": "RNA operator registered and unregistered",
+  "synthetic_fixture": "two-material weighted two-bone mesh with one UV set",
+  "faces": 4,
+  "bones": 2,
+  "slots": [
+    "Jacket",
+    "Trim"
+  ],
+  "texture_srgb": "sRGB",
+  "roughness_channel": "g",
+  "metallic_channel": "b",
+  "texture_payloads": 3,
+  "strict_negative": "Trim: base_color: requires a direct Image Texture; bake the graph or supply a texture",
+  "fbx_bytes": 26156,
+  "fbx_sha256": "4dccfa702bf9098f0a40c25bc3aed6c3ccee939e65ac52829507cc601df58b2f",
+  "duration_seconds": 0.459
+}

@@ -1,0 +1,196 @@
+"""Offline inspection of graph wiring and repeat checks using Unreal API spies.
+
+Spies record actual importer requests; they do not simulate rendering or a real
+FBX import. Engine qualification is a separate gate.
+"""
+from pathlib import Path
+import json
+import sys
+import tempfile
+from types import SimpleNamespace as N
+import unittest
+from unittest.mock import patch
+from test_bridge_contract import material, manifest
+import blender_ue_bridge as bridge
+
+class UObject:
+    next_id=0
+    def __init__(self,path=None):
+        UObject.next_id+=1
+        self.path=path or f"/Mock/{type(self).__name__}_{UObject.next_id}"
+        self.props={}
+    def get_path_name(self): return self.path
+    def set_editor_property(self,k,v): self.props[k]=v
+    def get_editor_property(self,k):return self.props[k]
+
+class Constant(UObject):pass
+class Vector(UObject):pass
+class Sample(UObject):pass
+class Multiply(UObject):pass
+class Material(UObject):pass
+class Texture(UObject):pass
+class StaticMesh(UObject):pass
+class SkeletalMesh(UObject):pass
+
+class Lib:
+    def __init__(self):self.assets={};self.saves=[];self.dirs=set()
+    def save_loaded_asset(self,obj,only_if_is_dirty=False):
+        self.assets[obj.path]=obj;self.saves.append(obj.path);return True
+    def does_asset_exist(self,path):return path in self.assets
+    def load_asset(self,path):return self.assets.get(path)
+    def does_directory_exist(self,path):return path in self.dirs
+    def make_directory(self,path):self.dirs.add(path);return True
+    def list_assets(self,path,recursive=True,include_folder=False):return sorted(p for p in self.assets if p.startswith(path+'/'))
+
+class Tools:
+    def create_asset(self,name,folder,cls,factory):return cls(folder+"/"+name+"."+name)
+
+class MEL:
+    def __init__(self):self.created=[];self.connections=[];self.properties={};self.recompiled=[]
+    def create_material_expression(self,mat,cls,x,y):
+        e=cls();self.created.append(e);return e
+    def connect_material_expressions(self,src,out,dst,inp):
+        self.connections.append((src,out,dst,inp));return True
+    def connect_material_property(self,node,port,prop):
+        self.properties[prop]=(node,port);return True
+    def get_material_property_input_node(self,mat,prop):return self.properties[prop][0]
+    def recompile_material(self,mat):self.recompiled.append(mat)
+
+class AdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.tools=Tools();self.lib=Lib();self.mel=MEL()
+        self.u=N(EditorAssetLibrary=self.lib,MaterialEditingLibrary=self.mel,Material=Material,MaterialFactoryNew=object,
+            MaterialExpressionConstant=Constant,MaterialExpressionConstant3Vector=Vector,MaterialExpressionTextureSample=Sample,
+            MaterialExpressionMultiply=Multiply,MaterialProperty=N(**{s:s for s in ['MP_BASE_COLOR','MP_OPACITY','MP_NORMAL','MP_EMISSIVE_COLOR','MP_ROUGHNESS','MP_METALLIC']}),
+            MaterialSamplerType=N(SAMPLERTYPE_COLOR="color",SAMPLERTYPE_LINEAR_COLOR="linear",SAMPLERTYPE_NORMAL="normal"),
+            Texture2D=Texture,TextureCompressionSettings=N(TC_NORMALMAP="normalmap",TC_DEFAULT="default",TC_MASKS="masks"),
+            BlendMode=N(BLEND_TRANSLUCENT="translucent"),
+            TranslucencyLightingMode=N(TLM_SURFACE_PER_PIXEL_LIGHTING="surface"),LinearColor=lambda *c:tuple(c),
+            StaticMesh=StaticMesh,SkeletalMesh=SkeletalMesh)
+        self.root="/Game/Bridge/B_012345"
+    def native(self,u,tools,source,out,options=None):return [Texture(out+"/Tex.Tex")]
+
+    def test_linear_constant_graph_and_emissive_strength(self):
+        r=material();r["emissive_color"]=[.2,.4,.8];r["emissive_strength"]=2.5
+        m=bridge._build_material(self.u,self.tools,self.root,r,{}, {})
+        self.assertEqual(self.mel.properties["MP_BASE_COLOR"][0].props["constant"],(.18,.4,.9,1.))
+        self.assertEqual(self.mel.properties["MP_EMISSIVE_COLOR"][0].props["constant"],(.5,1.,2.,1.))
+        self.assertNotIn("MP_OPACITY",self.mel.properties)
+        self.assertEqual(self.mel.recompiled,[m])
+
+    def test_shader_compile_error_stops_before_save(self):
+        self.mel.recompile_material=lambda mat:["mock shader error"]
+        with self.assertRaisesRegex(RuntimeError,"(?i)compil"):
+            bridge._build_material(self.u,self.tools,self.root,material(),{}, {})
+        self.assertEqual(self.lib.saves,[])
+    def test_srgb_color_noncolor_channels_and_tangent_handedness(self):
+        r=material();r.update(base_color=[1]*4,roughness=1.,metallic=1.,opacity=1.)
+        uri="textures/shared.png"; files={uri:Path("shared.png")}
+        r["textures"]={role:dict(path=uri,channel=chan,color_space=space) for role,chan,space in [
+            ("base_color","rgb","sRGB"),("roughness","g","Linear"),("metallic","b","Linear"),("opacity","a","Linear"),("normal","rgb","Linear")]}
+        cache={}
+        with patch.object(bridge,"_native_import",side_effect=self.native) as imp:
+            m=bridge._build_material(self.u,self.tools,self.root,r,files,cache)
+        self.assertEqual(m.props["blend_mode"],"translucent")
+        # Same physical bytes but three distinct Unreal texture regimes.
+        self.assertEqual(imp.call_count,3)
+        pin=self.mel.properties
+        for key,role,channel in [("MP_BASE_COLOR","color","RGB"),("MP_ROUGHNESS","linear","G"),("MP_METALLIC","linear","B"),
+                                  ("MP_OPACITY","linear","A"),("MP_NORMAL","normal","RGB")]:
+            expr,port=pin[key];self.assertIsInstance(expr,Sample)
+            self.assertEqual(port,channel)
+            self.assertEqual(expr.props["sampler_type"],role)
+            tex=expr.props["texture"]
+            self.assertEqual(tex.props["srgb"],role=="color")
+            if role=="normal":
+                self.assertTrue(tex.props["flip_green_channel"]);self.assertEqual(tex.props["compression_settings"],"normalmap")
+
+    def test_repeat_refuses_missing_asset_and_changed_slot_assignment(self):
+        mat=Material(self.root+"/Materials/Jacket.Jacket")
+        mesh=SkeletalMesh(self.root+"/Geometry/Char.Char")
+        row=UObject();row.props=dict(imported_material_slot_name="Jacket",material_slot_name="Jacket",material_interface=mat)
+        mesh.props["materials"]=[row];mesh.props["skeleton"]=UObject()
+        self.lib.assets.update({mesh.path:mesh,mat.path:mat})
+        receipt=dict(state="imported",asset_root=self.root,digest="0"*64,materials={"Jacket":mat.path},
+                     assets=[mat.path,mesh.path],mesh_slots={mesh.path:["Jacket"]},mesh_type="skeletal")
+        result=bridge._verify_repeat(self.u,receipt,self.root,"0"*64,["Jacket"],"skeletal")
+        self.assertEqual(result["state"],"already_imported");self.assertFalse(self.lib.saves)
+        row.props["material_interface"]=Material("/Game/User/HandEdited.HandEdited")
+        with self.assertRaises(RuntimeError):bridge._verify_repeat(self.u,receipt,self.root,"0"*64,["Jacket"],"skeletal")
+        row.props["material_interface"]=mat
+        del self.lib.assets[mat.path]
+        with self.assertRaises(RuntimeError):bridge._verify_repeat(self.u,receipt,self.root,"0"*64,["Jacket"],"skeletal")
+
+    def test_repeat_refuses_class_or_skeleton_changes(self):
+        mat=Material(self.root+"/Materials/Jacket.Jacket")
+        mesh=SkeletalMesh(self.root+"/Geometry/Char.Char")
+        row=UObject();row.props=dict(imported_material_slot_name="Jacket",material_slot_name="Jacket",material_interface=mat)
+        mesh.props["materials"]=[row];mesh.props["skeleton"]=UObject()
+        self.lib.assets.update({mesh.path:mesh,mat.path:mat})
+        receipt=dict(state="imported",asset_root=self.root,digest="0"*64,materials={"Jacket":mat.path},
+                     assets=[mat.path,mesh.path],mesh_slots={mesh.path:["Jacket"]},mesh_type="skeletal")
+        with self.assertRaises(RuntimeError):bridge._verify_repeat(self.u,receipt,self.root,"0"*64,["Jacket"],"static")
+        mesh.props["skeleton"]=None
+        with self.assertRaises(RuntimeError):bridge._verify_repeat(self.u,receipt,self.root,"0"*64,["Jacket"],"skeletal")
+        changed=StaticMesh(mesh.path);changed.props["static_materials"]=[row]
+        self.lib.assets[mesh.path]=changed
+        with self.assertRaises(RuntimeError):bridge._verify_repeat(self.u,receipt,self.root,"0"*64,["Jacket"],"skeletal")
+
+    def _simulate_import(self, declared, native_class, has_skeleton=True):
+        # Host boundary spy: confirms native FBX flags and post-import safeguards.
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"manifest.json"
+            doc=manifest(); doc["mesh_type"]=declared
+            path.write_text(json.dumps(doc),encoding="utf8")
+            (path.parent/"scene.fbx").write_bytes(b"offline native-call stub")
+            self.u.Paths=N(convert_relative_path_to_full=lambda x:x,project_saved_dir=lambda:tmp+"/Saved")
+            self.u.AssetToolsHelpers=N(get_asset_tools=lambda:self.tools)
+            self.u.FbxImportUI=UObject
+            self.u.FBXImportType=N(FBXIT_STATIC_MESH="static",FBXIT_SKELETAL_MESH="skeletal")
+            self.u.log=self.u.log_warning=self.u.log_error=lambda _:None
+            self.native_flags=None
+            def actual(u,tools,source,out,options=None):
+                self.native_flags=dict(options.props)
+                mesh=native_class(out+"/Model.Model")
+                row=UObject();row.props.update(imported_material_slot_name="Jacket",material_slot_name="Jacket",material_interface=None)
+                if native_class is SkeletalMesh:
+                    mesh.props.update(materials=[row],skeleton=UObject() if has_skeleton else None)
+                else: mesh.props["static_materials"]=[row]
+                self.lib.assets[mesh.path]=mesh
+                return [mesh]
+            with patch.dict(sys.modules,{"unreal":self.u}), patch.object(bridge,"_native_import",side_effect=actual):
+                return bridge.import_bundle(path)
+
+    def test_skeletal_import_flags_and_class_mismatch_fail_closed(self):
+        with self.assertRaisesRegex(RuntimeError,"mesh type"):self._simulate_import("skeletal",StaticMesh)
+        self.assertEqual(self.native_flags["mesh_type_to_import"],"skeletal")
+        self.assertTrue(self.native_flags["import_as_skeletal"])
+        self.assertFalse(self.native_flags["automated_import_should_detect_type"])
+        self.assertEqual(self.lib.saves,[])
+
+    def test_missing_skeleton_fails_before_material_assignment(self):
+        with self.assertRaisesRegex(RuntimeError,"skeleton"):self._simulate_import("skeletal",SkeletalMesh,False)
+        self.assertEqual(self.lib.saves,[])
+
+    def test_static_import_declares_static_and_records_receipt(self):
+        receipt=self._simulate_import("static",StaticMesh)
+        self.assertFalse(self.native_flags["import_as_skeletal"])
+        self.assertEqual(self.native_flags["mesh_type_to_import"],"static")
+        self.assertEqual(receipt["mesh_type"],"static")
+        self.assertEqual(receipt["state"],"imported")
+
+    def test_skeletal_import_declares_skeletal_and_records_receipt(self):
+        receipt=self._simulate_import("skeletal",SkeletalMesh)
+        self.assertTrue(self.native_flags["import_as_skeletal"])
+        self.assertEqual(self.native_flags["mesh_type_to_import"],"skeletal")
+        self.assertEqual(receipt["mesh_type"],"skeletal")
+        self.assertEqual(receipt["state"],"imported")
+
+    def test_distinct_mats_with_same_ue_safe_stem(self):
+        a=bridge._asset_name("M_","Hair & Skin")
+        b=bridge._asset_name("M_","Hair / Skin")
+        self.assertNotEqual(a,b)
+        self.assertEqual(a,bridge._asset_name("M_","Hair & Skin"))
+
+
+if __name__=="__main__":unittest.main()

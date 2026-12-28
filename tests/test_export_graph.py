@@ -1,0 +1,157 @@
+"""Pure graph tests for the real exporter with deliberately synthetic node doubles.
+
+These check exporter decisions, not a claim of Blender/Unreal rendering fidelity.
+"""
+import importlib.util
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as N
+from test_bridge_contract import ROOT, rgba_png, contract
+
+spec=importlib.util.spec_from_file_location("tested_bridge_pbr",ROOT/"blender_addon"/"blender_ue_bridge"/"pbr_export.py")
+pbr=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pbr)
+
+
+def s(value=None, link=None):
+    return N(default_value=value,is_linked=link is not None,
+             links=[] if link is None else [N(from_node=link[0],from_socket=N(name=link[1]),is_valid=True)])
+
+
+def scene():
+    source=N(type="BSDF_PRINCIPLED",inputs={
+        "Base Color":s([.18,.34,.7,1]),"Roughness":s(.28),"Metallic":s(.6),"Alpha":s(.95),
+        "Emission Color":s([.5,.25,.125,1]),"Emission Strength":s(2.25),"Normal":s(),
+    })
+    out=N(type="OUTPUT_MATERIAL",is_active_output=True,inputs={"Surface":s(link=(source,"BSDF"))})
+    mat=N(name="Jacket",node_tree=N(nodes=[out,source]))
+    return mat,source,out
+
+
+def image(space="sRGB",output="Color",**kwargs):
+    img=N(name="JacketTex",source="FILE",colorspace_settings=N(name=space),alpha_mode="STRAIGHT",filepath="//jacket.png")
+    n=N(type="TEX_IMAGE",image=img,projection="FLAT",extension="REPEAT",interpolation="Linear",inputs={"Vector":s()})
+    vars(n).update(kwargs)
+    return n,output
+
+
+class ExportGraphTests(unittest.TestCase):
+    def setUp(self):
+        self.mat,self.shader,self.out=scene()
+        self.saved=[]
+    def analyse(self,strict=True,uv=None):
+        def save(img):
+            self.saved.append(img.name)
+            return "textures/jacket.png"
+        return pbr.analyse_material(self.mat,[("UVMap","UVMap")] if uv is None else uv,save,strict=strict)
+    def test_constants_remain_linear(self):
+        result,warnings=self.analyse()
+        self.assertEqual(warnings,[])
+        self.assertEqual(result["base_color"],[.18,.34,.7,1])
+        self.assertEqual(result["emissive_color"],[.5,.25,.125])
+        self.assertEqual(result["emissive_strength"],2.25)
+        self.assertEqual(result["opacity"],.95)
+        self.assertEqual(result["textures"],{})
+    def test_replaces_unused_socket_constant_with_neutral_texture_factor(self):
+        self.shader.inputs["Base Color"]=s(value=[.01,.02,.03,1],link=image())
+        actual,warning=self.analyse()
+        self.assertFalse(warning)
+        self.assertEqual(actual["base_color"],[1,1,1,1])
+        self.assertEqual(actual["textures"]["base_color"],{"channel":"rgb","color_space":"sRGB","path":"textures/jacket.png"})
+        self.assertEqual(self.saved,["JacketTex"])
+    def test_packed_roughness_uses_exact_green(self):
+        separate=N(type="SEPARATE_COLOR",mode="RGB",inputs={"Color":s(link=image("Non-Color"))})
+        self.shader.inputs["Roughness"]=s(link=(separate,"Green"))
+        record,w=self.analyse()
+        self.assertFalse(w)
+        self.assertEqual(record["textures"]["roughness"]["channel"],"g")
+        self.assertEqual(record["roughness"],1.)
+    def test_alpha_is_linear_even_on_srgb_source(self):
+        self.shader.inputs["Alpha"]=s(link=image("sRGB","Alpha"))
+        r,_=self.analyse()
+        self.assertEqual(r["textures"]["opacity"]["color_space"],"Linear")
+        self.assertEqual(r["textures"]["opacity"]["channel"],"a")
+    def test_tangent_normal_valid(self):
+        normal=N(type="NORMAL_MAP",space="TANGENT",inputs={"Color":s(link=image("Non-Color")),"Strength":s(1.)})
+        self.shader.inputs["Normal"]=s(link=(normal,"Normal"))
+        r,_=self.analyse()
+        self.assertEqual(r["textures"]["normal"],{"color_space":"Linear","channel":"rgb","path":"textures/jacket.png"})
+    def test_wrong_colorspace_normal_rejected(self):
+        normal=N(type="NORMAL_MAP",space="TANGENT",inputs={"Color":s(link=image()),"Strength":s(1.)})
+        self.shader.inputs["Normal"]=s(link=(normal,"Normal"))
+        with self.assertRaises(ValueError):self.analyse()
+    def test_procedural_graph_is_not_reported_as_equivalent(self):
+        self.shader.inputs["Base Color"]=s(link=(N(type="TEX_NOISE"),"Color"))
+        with self.assertRaises(ValueError):self.analyse(strict=True)
+        r,w=self.analyse(strict=False)
+        self.assertTrue(w)
+        self.assertNotIn("base_color",r["textures"])
+    def test_wrong_uv_channel_rejected(self):
+        self.shader.inputs["Base Color"]=s(link=image())
+        with self.assertRaises(ValueError):self.analyse(uv=[("UVMap","SecondUV")])
+    def test_nonunit_normal_strength_rejected(self):
+        normal=N(type="NORMAL_MAP",space="TANGENT",inputs={"Color":s(link=image("Non-Color")),"Strength":s(.1)})
+        self.shader.inputs["Normal"]=s(link=(normal,"Normal"))
+        with self.assertRaises(ValueError):self.analyse()
+    def test_nonzero_coat_rejected(self):
+        self.shader.inputs["Coat Weight"]=s(.3)
+        with self.assertRaises(ValueError):self.analyse()
+    def test_displacement_is_not_silent(self):
+        self.out.inputs["Displacement"]=s(link=(N(type="DISPLACEMENT"),"Displacement"))
+        with self.assertRaises(ValueError):self.analyse()
+    def _group_passthrough(self, outer, socket_type):
+        group_in=N(type="GROUP_INPUT")
+        port=N(name="Input",identifier="ingress",type=socket_type)
+        internal=s(link=(group_in,"Input"));internal.identifier="egress";internal.type=socket_type
+        internal.links[0].from_socket=port
+        group_out=N(type="GROUP_OUTPUT",is_active_output=True,inputs={"OtherDisplayName":internal})
+        instance=s(outer.default_value)
+        instance.is_linked=outer.is_linked;instance.links=outer.links
+        instance.identifier="ingress";instance.type=socket_type
+        group=N(type="GROUP",inputs={"DifferentInputDisplayName":instance},node_tree=N(nodes=[group_in,group_out],animation_data=None))
+        link=s(link=(group,"Output"));link.type=socket_type
+        link.links[0].from_socket=N(name="Output",identifier="egress",type=socket_type)
+        return group,link
+    def test_group_passthrough_uses_actual_instance_socket_default(self):
+        group,link=self._group_passthrough(s(.71),"VALUE")
+        self.shader.inputs["Roughness"]=link
+        result,w=self.analyse()
+        self.assertEqual(result["roughness"],.71)
+        self.assertEqual(w,[])
+    def test_nested_group_image_uses_outer_link_and_exact_ids(self):
+        tex,out=image()
+        external=s(link=(tex,out))
+        external.links[0].from_socket.type="RGBA"
+        _,inner=self._group_passthrough(external,"RGBA")
+        _,outer=self._group_passthrough(inner,"RGBA")
+        self.shader.inputs["Base Color"]=outer
+        r,w=self.analyse()
+        self.assertFalse(w)
+        self.assertEqual(r["textures"]["base_color"]["channel"],"rgb")
+        self.assertEqual(self.saved,["JacketTex"])
+    def test_animated_group_or_socket_coercion_fails_strict(self):
+        group,link=self._group_passthrough(s(.8),"VALUE")
+        self.shader.inputs["Roughness"]=link
+        group.node_tree.animation_data=N(action="Animated")
+        with self.assertRaisesRegex(ValueError,"animated"): self.analyse()
+        group.node_tree.animation_data=None
+        link.type="RGBA"
+        with self.assertRaisesRegex(ValueError,"implicit socket conversion"): self.analyse()
+    def test_importer_admits_actual_exporter_record(self):
+        self.shader.inputs["Base Color"]=s(link=image())
+        record,warnings=self.analyse()
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/"textures").mkdir()
+            (root/"textures"/"jacket.png").write_bytes(rgba_png())
+            (root/"scene.fbx").write_text("; offline graph-contract fixture")
+            doc=dict(schema_version=1,mesh_type="static",materials=[record],warnings=warnings,fbx="scene.fbx")
+            path=root/"manifest.json";path.write_text(json.dumps(doc),encoding="utf-8")
+            result=contract.prepare_bundle(path)
+            self.assertEqual(result["manifest"]["materials"],[record])
+
+
+if __name__=="__main__":
+    unittest.main()

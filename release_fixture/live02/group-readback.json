@@ -1,0 +1,11 @@
+{
+  "passed": true,
+  "blender": "5.3.1",
+  "base_color": {
+    "path": "textures/test.png",
+    "channel": "rgb",
+    "color_space": "sRGB"
+  },
+  "roughness": 0.375,
+  "warnings": []
+}

@@ -1,0 +1,24 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Blender UE Bridge v1 material bundle",
+  "type":"object", "required":["schema_version","fbx","mesh_type","materials","warnings"],
+  "properties":{
+    "schema_version":{"const":1},
+    "fbx":{"type":"string","minLength":1},
+    "mesh_type":{"enum":["static","skeletal"]},
+    "warnings":{"type":"array","items":{"type":"string"}},
+    "materials":{"type":"array","minItems":1,"items":{
+      "type":"object","required":["name","base_color","metallic","roughness","emissive_color","emissive_strength","opacity","textures"],
+      "properties":{
+        "name":{"type":"string","minLength":1},
+        "base_color":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"number","minimum":0,"maximum":1}},
+        "metallic":{"type":"number","minimum":0,"maximum":1},
+        "roughness":{"type":"number","minimum":0,"maximum":1},
+        "emissive_color":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":0}},
+        "emissive_strength":{"type":"number","minimum":0},
+        "opacity":{"type":"number","minimum":0,"maximum":1},
+        "textures":{"type":"object","propertyNames":{"enum":["base_color","metallic","roughness","normal","emissive","opacity"]},"additionalProperties":{"type":"object","required":["path","channel","color_space"],"properties":{"path":{"type":"string","minLength":1},"channel":{"enum":["r","g","b","a","rgb"]},"color_space":{"enum":["sRGB","Linear"]}}}}
+      }
+    }}
+  }
+}

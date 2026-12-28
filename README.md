@@ -14,7 +14,9 @@ The goal is to finish material authoring in Blender and transfer it into Unreal 
 - Explicit diagnostics and baking for material graphs that cannot be translated directly.
 - Repeatable import and visual fidelity qualification on supported stock Unreal versions.
 
-Supported versions, installation instructions and verified limitations will be documented alongside the first release. This is not a general, lossless shader-graph translator.
+## Development preview
+
+See the [quickstart](docs/QUICKSTART.md), [qualification results](docs/QUALIFICATION.md) and [release checklist](docs/RELEASE-CHECKLIST.md). A generated skeletal fixture has passed on Blender 5.3.1 and one installed Unreal 5.9 editor build; pristine stock builds and visual fidelity remain unverified. This is not a general, lossless shader-graph translator. No release artifacts are published yet.
 
 ## License
 

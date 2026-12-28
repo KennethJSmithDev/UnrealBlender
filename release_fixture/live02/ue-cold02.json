@@ -1,0 +1,102 @@
+{
+  "engine": "5.9.0-61469031+++UE5+Release-5.9",
+  "null_rhi": false,
+  "passed": true,
+  "import": "already_imported",
+  "repeat": "already_imported",
+  "source_digest": "4843717d1e69e47c8fdb62cb5c0a6aa449d2cb031ee79657626a8ebf7e59f4cb",
+  "meshes": {
+    "scene": {
+      "slots": [
+        "Jacket",
+        "Trim"
+      ],
+      "skeleton": "scene_Skeleton",
+      "bones": [
+        "BridgeRig",
+        "Root",
+        "Upper"
+      ],
+      "upper_parent": "Root"
+    }
+  },
+  "materials": {
+    "Jacket": {
+      "MP_BASE_COLOR": {
+        "node": "MaterialExpressionTextureSample",
+        "output": "RGB"
+      },
+      "MP_METALLIC": {
+        "node": "MaterialExpressionTextureSample",
+        "output": "B"
+      },
+      "MP_ROUGHNESS": {
+        "node": "MaterialExpressionTextureSample",
+        "output": "G"
+      },
+      "MP_EMISSIVE_COLOR": {
+        "node": "MaterialExpressionConstant3Vector",
+        "output": "RGB"
+      },
+      "MP_NORMAL": {
+        "node": "MaterialExpressionTextureSample",
+        "output": "RGB"
+      },
+      "expression_error_count": 0,
+      "compiled_shader_stats": {
+        "num_vertex_shader_instructions": 140,
+        "num_pixel_shader_instructions": 277,
+        "num_samplers": 6
+      }
+    },
+    "Trim": {
+      "MP_BASE_COLOR": {
+        "node": "MaterialExpressionConstant3Vector",
+        "output": "RGB"
+      },
+      "MP_METALLIC": {
+        "node": "MaterialExpressionConstant",
+        "output": "",
+        "value": 0.75
+      },
+      "MP_ROUGHNESS": {
+        "node": "MaterialExpressionConstant",
+        "output": "",
+        "value": 0.36000001430511475
+      },
+      "MP_EMISSIVE_COLOR": {
+        "node": "MaterialExpressionConstant3Vector",
+        "output": "RGB"
+      },
+      "expression_error_count": 0,
+      "compiled_shader_stats": {
+        "num_vertex_shader_instructions": 136,
+        "num_pixel_shader_instructions": 267,
+        "num_samplers": 3
+      }
+    }
+  },
+  "textures": [
+    {
+      "name": "69f84a46f7b4cbb12e389dabec16_30971b0ea65ad84eb36ec863a443",
+      "sRGB": true,
+      "compression": "<TextureCompressionSettings.TC_DEFAULT: 0>",
+      "flip_green": false
+    },
+    {
+      "name": "8cbafd96c50840b07f3da2890c9f_23c7d77eb80d694210e1e5fe4e85",
+      "sRGB": false,
+      "compression": "<TextureCompressionSettings.TC_DEFAULT: 0>",
+      "flip_green": false
+    },
+    {
+      "name": "1688c7f8d2c0abc1fcd55eadb1f3_6e6c7ffa243afd98fb8728025699",
+      "sRGB": false,
+      "compression": "<TextureCompressionSettings.TC_NORMALMAP: 1>",
+      "flip_green": true
+    }
+  ],
+  "warnings": [],
+  "asset_count": 7,
+  "duration_seconds": 0.13
+}
