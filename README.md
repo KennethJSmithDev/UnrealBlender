@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-2563eb?style=flat-square" alt="Apache 2.0"></a>
-  <a href="docs/QUALIFICATION.md"><img src="https://img.shields.io/badge/status-development%20preview-f59e0b?style=flat-square" alt="Development preview"></a>
-  <a href="docs/QUICKSTART.md"><img src="https://img.shields.io/badge/Blender-native%20FBX-f5792a?style=flat-square&logo=blender&logoColor=white" alt="Blender native FBX"></a>
-  <a href="docs/QUICKSTART.md"><img src="https://img.shields.io/badge/Unreal%20Engine-native%20assets-263548?style=flat-square&logo=unrealengine" alt="Unreal Engine native assets"></a>
+  <a href="LICENSE"><img src="docs/assets/badge-license.svg" alt="Apache 2.0"></a>
+  <a href="docs/QUALIFICATION.md"><img src="docs/assets/badge-preview.svg" alt="Dev preview"></a>
+  <a href="docs/QUICKSTART.md"><img src="docs/assets/badge-blender.svg" alt="Blender FBX"></a>
+  <a href="docs/QUICKSTART.md"><img src="docs/assets/badge-unreal.svg" alt="Unreal assets"></a>
 </p>
 
 ## 🚀 Quick Install
