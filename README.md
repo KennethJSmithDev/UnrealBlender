@@ -17,25 +17,29 @@ Download the [source ZIP](https://github.com/KennethJSmithDev/UnrealBlender/arch
 python package_addons.py
 ```
 
+Optional: run `python check_setup.py --package-dir dist` to verify package identity. See the [setup guide](docs/SETUP-CHECK.md) for host checks.
+
 | Host | Install |
 | --- | --- |
 | **Blender** | In Preferences → Add-ons, install and enable `dist/blender_ue_bridge.zip`. |
 | **Unreal Editor** | Extract `dist/BlenderUEBridge.zip` into your project's `Plugins/` folder. Enable Blender UE Material Bridge, Python Editor Script Plugin and Editor Scripting Utilities if prompted. |
 
-Select your mesh and its armature in Blender, then **File → Export → Unreal Material Bundle**. In Unreal, use **Tools → Import Blender Material Bundle** (Windows), or the Python entry point in the [Quickstart](docs/QUICKSTART.md).
+Select your mesh and its armature in Blender. In the 3D View sidebar, use **Unreal Bridge → Inspect Unreal Bridge Selection** before exporting. Then **File → Export → Unreal Material Bundle**. In Unreal, use **Tools → Import Blender Material Bundle** (Windows), or the Python entry point in the [Quickstart](docs/QUICKSTART.md).
 
 > [!IMPORTANT]
 > Development preview: tested with Blender 5.3.1 and the installed UE5.9 editor. Synthetic native material, skeletal usage, bounded active bone animation and relative morph fixtures passed readback. Source scene metadata is informational; complete native scene reconstruction, pristine stock installation, broad character/animation support and production shader visual fidelity remain unqualified. Test in a disposable project before using production assets.
 
 ## ✨ What it does
 
+- Inspects actual selection and material admission, with per-domain counts, blockers and a JSON report.
 - Transfers geometry, rigging and named material slots through native FBX.
 - Carries supported PBR parameters and texture channels in a portable, inspectable bundle.
 - Builds native Unreal materials and verifies assignments without overwriting unrelated assets.
 - Offers an optional native glTF material-instance path and bounded UV channel baking, including supported static Mapping and uniform RGBA Mix graphs.
-- Opt-in single-mesh, single-armature bone animation and neutral relative morph transfer; records source scene metadata without importing actors or levels.
+- Opt-in single-mesh, single-armature animation and neutral relative morph transfer, including bounded evaluated same-armature constraints; records source scene metadata without importing actors or levels.
 - Includes an optional USD/MaterialX graph diagnostic and normalization helper; not a general shader translator or visual-equivalence guarantee.
 - Refuses unsupported graphs explicitly instead of silently approximating them.
+- Optional source-only [agent workflow](docs/AGENT-WORKFLOW.md) exposes structured inspection/export/import requests and exact bundle hashes through authorized host Python.
 
 ```mermaid
 flowchart LR
@@ -46,9 +50,9 @@ flowchart LR
 
 ## 📚 Learn more
 
-| [Quickstart](docs/QUICKSTART.md) | [Qualification](docs/QUALIFICATION.md) | [Alternatives](docs/ALTERNATIVES.md) | [Release checklist](docs/RELEASE-CHECKLIST.md) |
-| --- | --- | --- | --- |
-| Installation and examples | Observed engine tests and limitations | Other native transfer workflows | Remaining compatibility and visual gates |
+| [Setup check](docs/SETUP-CHECK.md) | [Quickstart](docs/QUICKSTART.md) | [Qualification](docs/QUALIFICATION.md) | [Alternatives](docs/ALTERNATIVES.md) | [Release checklist](docs/RELEASE-CHECKLIST.md) |
+| --- | --- | --- | --- | --- |
+| Offline install diagnostics | Installation and examples | Observed engine tests and limitations | Other native transfer workflows | Remaining compatibility and visual gates |
 
 <details>
 <summary>Development and testing</summary>

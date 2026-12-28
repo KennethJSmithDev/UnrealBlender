@@ -51,11 +51,31 @@ export_bundle(bpy.context, str(target), strict=True,
               scene_metadata=True)
 ```
 
-Only turn on animation or morph options when the corresponding source data exists. Animation must be one active, explicit bone-transform Action with one active layer/slot/strip where applicable, integral frame range and FPS, and no NLA strips, blending, drivers, animated mesh/morph properties or rig constraints. Bone/morph names must be unique and FBX-safe. Morphs must be unmuted, unmasked and neutral Basis-relative deltas with no animation or drivers. More complex Blender rigs need their own conversion and behavioral qualification.
+Only turn on animation or morph options when the corresponding source data exists. Animation must be one active, explicit bone-transform Action with one active layer/slot/strip where applicable, integral frame range and FPS, and no NLA strips, blending, drivers or animated mesh/morph properties. A separately bounded same-armature constraint clip may be admitted: static direct COPY_LOCATION / COPY_ROTATION / COPY_TRANSFORMS / explicit-chain IK with valid internal targets, normalized skin, neutral morph weights and sampled non-reflected TRS; up to 256 bones and 601 inclusive frames. Controls are retained, not exported as live Blender rig logic. External/cyclic constraints, drivers and arbitrary Rigify/NLA graphs remain unsupported. Bone/morph names must be unique and FBX-safe. Morphs must be unmuted, unmasked and neutral Basis-relative deltas with no animation or drivers. More complex Blender rigs need their own conversion and behavioral qualification.
 
 Run the ordinary Unreal `import_bundle` step against this fresh manifest. The verified graph route creates a native skeletal mesh, skeleton, compatible material and one AnimSequence for the synthetic example. Inspect the receipt's `character` result for bones, morph targets, duration, sampling and verified track identities. Native Unreal/FBX can introduce an armature-object root and case-fold animation track names; the bridge checks identity against the collision-free native skeleton. Choose a new content root when comparing exports. Do not treat a successful import as an animation retarget, pose/deformation, face rig, groom or physics parity test.
 
-The source-only `scene_export.py` experiment is deliberately excluded from the install ZIP. Native whole-scene reconstruction and actor/transform parity are not qualified.
+The source-only `scene_export.py` and `bridge_scene.py` experiments are deliberately excluded from the install ZIP. The opt-in scene source plan records shared geometry groups, parent identity, transform and component digests, and conservative change proposals; missing entries require review, not target deletion. A native Blender FBX roundtrip can qualify source hierarchy and sharing; it is not an Unreal scene import. Native whole-scene reconstruction, coordinate conversion and actor/transform parity are not qualified.
+
+## Artist preflight (before export)
+
+In the 3D View, press N to open the sidebar and select **Unreal Bridge → Inspect Unreal Bridge Selection**. The inspector invokes the same selection, source-byte, material, and bounded bake admission helpers used by the exporter. It reports per-domain observations, required blockers and optional unsupported features rather than claiming one global compatibility score. A direct result is a source admission result, not proof that an actual import or render will pass. A bake candidate requires explicit opt-in and actual recorded texture validation. Constraint-dependent animation requires sampled validation during export.
+
+Use **Save Unreal Bridge Preflight JSON** to create a new report; it never overwrites an existing report and source paths are omitted by default. Review names and details before sharing. No images, asset payloads or bake outputs are written by inspection. Re-run after changing your selection or asset.
+
+See [Setup check](SETUP-CHECK.md) for the reproducible installation packages and offline dependency diagnostics.
+
+### Explicit target blend and culling profiles (Python preview)
+
+For a material already admitted by strict graph analysis, the artist can explicitly select a native Unreal target policy. This does not guess from Blender's dither setting, convert glass refraction or assert renderer equivalence. The name must exactly match one of the selected materials.
+
+```python
+export_bundle(bpy.context, str(new_bundle_path), surface_profiles={
+    "HairCard": {"blend_mode": "masked", "two_sided": True, "opacity_mask_clip": 0.4}
+})
+```
+
+A masked or translucent profile requires an admitted alpha input; an opaque profile must not discard an alpha input. The graph backend preserves that explicit mode, two-sided policy and mask cutoff; unsupported glTF profile semantics use the graph route with an explicit preflight note. Without a profile, legacy opacity handling is unchanged.
 
 ## Optional preview: reuse Unreal's native glTF materials
 
@@ -81,7 +101,7 @@ export_bundle(bpy.context, str(new_bundle_path), strict=True,
               bake_procedural=True, bake_resolution=32)
 ```
 
-Choose a new output directory. Available square resolutions are 32, 64, 128 or 256 pixels; the budget is 16 channel snapshots per bundle. This path requires UV0 in the [0, 1] square, compatible UV names among material owners, and explicitly supported nodes: examples include UV-connected Noise, Color Ramp, Math, static POINT Mapping directly driven by UV0, and uniform RGBA Mix in MIX mode with an unlinked finite factor in [0,1]. It snapshots color, emission, roughness, metalness or opacity into PNGs; it does not bake full lighting, normals, displacement, arbitrary groups, animation, generated/object/world coordinates or advanced skin and hair shading. Snapshot textures clamp at the UV-domain boundary; color is sRGB and scalar maps are linear. The source scene is not deliberately modified. Inspect bake warnings, resolution and visual quality before use. If a channel is outside the subset, strict mode rejects it rather than inventing an equivalent. An automatic bake is optional approximation, not a fidelity guarantee.
+Choose a new output directory. Available square resolutions are 32, 64, 128 or 256 pixels; the budget is 16 channel snapshots per bundle. Most snapshot channels require UV0 in the [0, 1] square, compatible UV names among material owners, and explicitly supported nodes: examples include UV-connected Noise, Color Ramp, Math, static POINT Mapping directly driven by UV0, and uniform RGBA Mix in MIX mode with an unlinked finite factor in [0,1]. It snapshots color, emission, roughness, metalness or opacity into PNGs; it does not bake full lighting, normals, displacement, arbitrary groups, animation, generated/object/world coordinates or advanced skin and hair shading. Snapshot textures clamp at the UV-domain boundary by default; color is sRGB and scalar maps are linear. A separately proven periodic scalar snapshot of a directly repeating Color image on canonical UV0 preserves wrap addressing, including tiled UV coordinates. Other out-of-domain graphs still reject. Nested static group outputs are eligible only when feeding a top-level Principled input and all bounded group contents, actual instance bindings and typed socket interfaces satisfy the guard. Group-enclosed BSDFs requiring a bake, unsupported even disconnected group nodes, dynamic/recursive groups and grouped periodic scalar bakes still reject. The source scene is not deliberately modified. Inspect bake warnings, resolution and visual quality before use. If a channel is outside the subset, strict mode rejects it rather than inventing an equivalent. An automatic bake is optional approximation, not a fidelity guarantee.
 
 An exact identity POINT Mapping (explicit first-UV input, unlinked zero Location/Rotation, unit Scale) is a native direct-image pass-through rather than a bake. This preserves existing repeating texture coordinates, including the supported tangent-space Normal Map path. Nonidentity transforms on normals remain unsupported. The scalar-map color-space and component-selection checks are unchanged.
 

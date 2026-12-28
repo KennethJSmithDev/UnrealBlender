@@ -11,6 +11,10 @@ import re
 _NAME = re.compile(r"^[A-Za-z0-9_]+$")
 _POSE_PATH = re.compile(r'^pose\.bones\["([^"\\]+)"\]\.(location|rotation_euler|rotation_quaternion|rotation_axis_angle|scale)$')
 MAX_ANIMATION_FRAMES = 10000
+MAX_EVALUATED_FRAMES = 601
+MAX_EVALUATED_BONES = 256
+MAX_EVALUATED_VERTICES = 250000
+_CONSTRAINT_TYPES = {"COPY_LOCATION", "COPY_ROTATION", "COPY_TRANSFORMS", "IK"}
 
 
 def _names(values, what, *, allow_empty=False, native=False):
@@ -82,7 +86,162 @@ def _curves(action, anim):
     return list(getattr(action, "fcurves", ()))
 
 
-def character_record(scene, meshes, armatures, export_animation, export_morphs):
+def _constraint_dependencies(armature):
+    """Only deterministic, internal bone-to-bone pose constraints.
+
+    Keep every original control and deform bone. FBX samples evaluated bone
+    transforms; the control logic itself is not exported or claimed reusable.
+    The conservative dependency graph rejects cycles, including IK chain
+    dependencies, rather than trusting order-dependent evaluation.
+    """
+    pose = {b.name: b for b in armature.pose.bones}
+    if not pose or len(pose) > MAX_EVALUATED_BONES:
+        raise ValueError("Evaluated constraint transfer exceeds bounded bone count")
+    deps = {name: {b.parent.name} if b.parent else set() for name, b in pose.items()}
+    active = False
+    for name, bone in pose.items():
+        for con in bone.constraints:
+            active = True
+            influence = float(getattr(con, "influence", 1.0))
+            if (con.type not in _CONSTRAINT_TYPES or getattr(con, "mute", False)
+                    or not getattr(con, "is_valid", True)
+                    or not math.isfinite(influence) or not 0.0 < influence <= 1.0
+                    or getattr(con, "space_object", None) is not None
+                    or getattr(con, "owner_space", "") == "CUSTOM"
+                    or getattr(con, "target_space", "") == "CUSTOM"):
+                raise ValueError("Unsupported or invalid evaluated pose constraint: " + con.type)
+            target = getattr(con, "target", None)
+            subtarget = getattr(con, "subtarget", "")
+            if target != armature or subtarget not in pose:
+                raise ValueError("Evaluated constraints require an explicit same-armature target bone")
+            dependencies = {subtarget}
+            affected = [name]
+            if con.type == "IK":
+                # A finite explicit chain and a same-rig optional pole are
+                # sufficient for this bounded native-FBX sampling path.
+                chain = int(getattr(con, "chain_count", 0))
+                if not 1 <= chain <= MAX_EVALUATED_BONES:
+                    raise ValueError("Evaluated IK requires an explicit bounded chain")
+                p = bone.parent
+                for _ in range(chain - 1):
+                    if p is None:
+                        raise ValueError("IK chain exceeds source bone hierarchy")
+                    affected.append(p.name)
+                    p = p.parent
+                pole = getattr(con, "pole_target", None)
+                if pole is not None:
+                    pole_bone = getattr(con, "pole_subtarget", "")
+                    if pole != armature or pole_bone not in pose:
+                        raise ValueError("Evaluated IK pole must target a same-armature bone")
+                    dependencies.add(pole_bone)
+            for owner in affected:
+                deps[owner].update(dependencies)
+    temporary, finished = set(), set()
+    def visit(name):
+        if name in temporary:
+            raise ValueError("Cyclic evaluated pose dependency")
+        if name in finished:
+            return
+        if name not in deps:
+            raise ValueError("Unknown evaluated pose dependency")
+        temporary.add(name)
+        for dep in deps[name]:
+            visit(dep)
+        temporary.remove(name)
+        finished.add(name)
+    for name in deps:
+        visit(name)
+    if not active:
+        raise ValueError("Evaluated constraint path requires an active supported constraint")
+
+
+def _evaluated_mesh_domain(mesh, armature):
+    """Preserve ordinary linear-blend skinning without stripping controllers."""
+    if (getattr(armature.data, "pose_position", "POSE") != "POSE"
+            or _animation_present(getattr(armature.data, "animation_data", None))
+            or _animation_present(getattr(mesh.data, "animation_data", None))
+            or getattr(mesh, "parent", None) not in (None, armature)):
+        raise ValueError("Evaluated skin requires an unanimated mesh and normal pose-space armature")
+    mods = [m for m in mesh.modifiers if m.show_viewport or m.show_render]
+    if (len(mods) != 1 or mods[0].type != "ARMATURE" or mods[0].object != armature
+            or not mods[0].show_viewport or not mods[0].show_render
+            or not mods[0].use_vertex_groups or mods[0].use_bone_envelopes
+            or mods[0].use_deform_preserve_volume or getattr(mods[0], "use_multi_modifier", False)
+            or getattr(mods[0], "vertex_group", "")):
+        raise ValueError("Evaluated skin requires one ordinary linear-blend armature modifier")
+    deform = {b.name for b in armature.data.bones if b.use_deform}
+    if not deform or any(b.bbone_segments != 1 for b in armature.data.bones if b.use_deform):
+        raise ValueError("Segmented B-Bone deformation is not transferred")
+    groups = {g.index for g in mesh.vertex_groups if g.name in deform}
+    if not 1 <= len(mesh.data.vertices) <= MAX_EVALUATED_VERTICES:
+        raise ValueError("Evaluated skin exceeds bounded source vertex count")
+    for vertex in mesh.data.vertices:
+        source_weights = [float(g.weight) for g in vertex.groups if g.group in groups]
+        weights = [w for w in source_weights if w > 0]
+        if (not all(math.isfinite(w) and 0.0 <= w <= 1.0 for w in source_weights)
+                or not 1 <= len(weights) <= 8
+                or abs(sum(weights) - 1.0) > 1e-4):
+            raise ValueError("Evaluated skin requires normalized 1..8 deform-bone weights per vertex")
+    keys = getattr(mesh.data, "shape_keys", None)
+    if keys is not None and any(abs(float(k.value)) > 1e-6 or not math.isfinite(float(k.value))
+                                for k in list(keys.key_blocks)[1:]):
+        raise ValueError("Evaluated bone animation requires neutral morph weights")
+
+
+def _sample_evaluated_motion(scene, mesh, armature, start, end):
+    """Check every integer native FBX sampling point for representable local TRS.
+
+    Return only moving native bone identities, not an invented clip, and restore
+    source time in all cases. FBX remains responsible for actual sampling.
+    """
+    import bpy
+    from mathutils import Matrix
+    if end - start + 1 > MAX_EVALUATED_FRAMES:
+        raise ValueError("Evaluated constraint clip exceeds 601-frame bound")
+    original = (scene.frame_current, scene.frame_subframe)
+    def components(matrix):
+        flat = tuple(float(v) for row in matrix for v in row)
+        if len(flat) != 16 or not all(math.isfinite(v) for v in flat):
+            raise ValueError("Nonfinite evaluated transform")
+        loc, rot, scale = matrix.decompose()
+        if min(scale) <= 1e-6 or matrix.to_3x3().determinant() <= 1e-9:
+            raise ValueError("Degenerate or reflected evaluated transform")
+        restored = tuple(float(v) for row in Matrix.LocRotScale(loc, rot, scale) for v in row)
+        linear_indices = (0,1,2,4,5,6,8,9,10)
+        scale_bound = max(1.0, max(abs(flat[i]) for i in linear_indices))
+        if max(abs(flat[i]-restored[i]) for i in linear_indices) > 2e-5 * scale_bound:
+            raise ValueError("Sheared evaluated transforms are not safely representable in FBX TRS")
+        return flat
+    baseline, roots, moving = {}, None, set()
+    try:
+        for frame in range(start, end+1):
+            scene.frame_set(frame)
+            dg = bpy.context.evaluated_depsgraph_get()
+            rig_eval = armature.evaluated_get(dg)
+            mesh_eval = mesh.evaluated_get(dg)
+            current_roots = (components(rig_eval.matrix_world), components(mesh_eval.matrix_world))
+            if roots is None:
+                roots = current_roots
+            elif any(max(abs(a-b) for a,b in zip(before, now)) > 1e-5
+                     for before, now in zip(roots, current_roots)):
+                raise ValueError("Evaluated bone transfer does not include object/root-transform motion")
+            for bone in rig_eval.pose.bones:
+                if any(not con.is_valid for con in bone.constraints):
+                    raise ValueError("Invalid constraint at evaluated sample")
+                local = bone.parent.matrix.inverted() @ bone.matrix if bone.parent else bone.matrix
+                current = components(local)
+                if bone.name not in baseline:
+                    baseline[bone.name] = current
+                elif max(abs(a-b) for a,b in zip(baseline[bone.name], current)) > 1e-5:
+                    moving.add(bone.name)
+    finally:
+        scene.frame_set(original[0], subframe=original[1])
+    if not moving:
+        raise ValueError("Evaluated clip has no sampled changing bone transforms")
+    return sorted(moving)
+
+
+def character_record(scene, meshes, armatures, export_animation, export_morphs, *, sample_constraints=True):
     """Validate explicit source capabilities before exporting any payload."""
     if len(meshes) != 1 or len(armatures) != 1:
         raise ValueError("Opt-in character transfer currently requires one skeletal mesh and one armature")
@@ -124,9 +283,9 @@ def character_record(scene, meshes, armatures, export_animation, export_morphs):
                 or getattr(anim, "action_blend_type", "REPLACE") != "REPLACE"
                 or not math.isfinite(influence) or abs(influence - 1.0) > 1e-6):
             raise ValueError("NLA, drivers, tweak mode and action blending are not transferred")
-        if getattr(armature, "constraints", ()) or any(
-                getattr(bone, "constraints", ()) for bone in getattr(getattr(armature, "pose", None), "bones", ())):
-            raise ValueError("Constraint-dependent rig motion needs separate qualification")
+        has_constraints = any(getattr(bone, "constraints", ()) for bone in getattr(getattr(armature, "pose", None), "bones", ()))
+        if getattr(armature, "constraints", ()):
+            raise ValueError("Object constraints are not transferred")
         if getattr(armature, "parent", None) is not None or getattr(mesh, "constraints", ()):
             raise ValueError("Parent-dependent armature or constrained mesh motion is not transferred")
         curves = _curves(action, anim)
@@ -148,4 +307,14 @@ def character_record(scene, meshes, armatures, export_animation, export_morphs):
         _names([action.name], "action")
         record["animation"] = {"source_action": action.name, "frame_start": int(start), "frame_end": int(end),
                                "fps": float(round(fps)), "expected_duration_seconds": (end - start) / round(fps)}
+        if has_constraints:
+            if len(bones) > MAX_EVALUATED_BONES or end-start+1 > MAX_EVALUATED_FRAMES:
+                raise ValueError("Evaluated constraint clip exceeds bounded bones or frames")
+            _constraint_dependencies(armature)
+            _evaluated_mesh_domain(mesh, armature)
+            if not sample_constraints:
+                raise ValueError("Constraint sampling required; separate opt-in qualification")
+            changing = _sample_evaluated_motion(scene, mesh, armature, int(start), int(end))
+            record["animation"]["evaluation"] = {"mode": "sampled_same_armature_constraints",
+                                                   "changing_bones": changing}
     return record

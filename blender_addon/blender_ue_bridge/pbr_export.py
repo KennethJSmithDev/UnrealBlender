@@ -49,12 +49,14 @@ def _same_type(a, b):
         raise UnsupportedGraph("implicit socket conversion inside group requires baking")
 
 
-def _resolve(socket, frames=()):
+def _resolve(socket, frames=(), *, source_socket=False, group_guard=None):
     """Follow an input through pass-through reroutes and group interfaces.
 
     Return (source node or None, output name or constant value, group frames).
     Group input defaults belong to the actual instance, not the shared group
     definition. We never flatten, edit, execute or evaluate arbitrary nodes.
+    The bake guard can request the actual source socket rather than its name
+    (Mix exposes duplicate names), with an additional static-group validator.
     """
     seen = set()
     while True:
@@ -82,6 +84,8 @@ def _resolve(socket, frames=()):
                 raise UnsupportedGraph("unavailable or animated group requires baking")
             if any(_key(tree) == _key(parent.node_tree) for parent in frames):
                 raise UnsupportedGraph("recursive shader group")
+            if group_guard is not None:
+                group_guard(tree)
             outputs = [n for n in tree.nodes if n.type == "GROUP_OUTPUT" and n.is_active_output]
             if len(outputs) != 1:
                 raise UnsupportedGraph("requires exactly one active group output")
@@ -98,6 +102,8 @@ def _resolve(socket, frames=()):
         else:
             if getattr(getattr(socket, "node", None), "type", "") in ("GROUP_OUTPUT", "GROUP"):
                 _same_type(socket, out)
+            if source_socket:
+                return node, out, frames
             if node.type in ("VALUE", "RGB"):
                 _same_type(socket, out)
                 return None, out.default_value, frames
@@ -318,8 +324,10 @@ def analyse_material(material, uv_layers, save_image, strict=True, grayscale_pro
                     record["textures"][role] = descriptor
                     n = getattr(bake_texture, "resolution", None)
                     dimensions = f" {n}x{n}" if n else ""
+                    boundary = ("periodic scene-linear luminance with repeating sampler; "
+                                if descriptor.get("addressing") == "wrap" else "")
                     warnings.append(name + ": " + field + " baked as a" + dimensions + " UV0 texture snapshot; "
-                                    "procedural graph not transferred")
+                                    + boundary + "procedural graph not transferred")
                 else:
                     # Direct texture representative replaces the socket default
                     # rather than multiplying by Blender's unused stored default.

@@ -78,7 +78,18 @@ def _texture(u, tools, workspace, files, role, desc, cache):
         cache[key]=tex
     return cache[key]
 
+def _verify_surface_profile(u, mat, profile):
+    mode=profile["blend_mode"]
+    blend=getattr(u.BlendMode,"BLEND_"+mode.upper())
+    _checked(_get(mat,"blend_mode")==blend,"Explicit surface blend mode did not persist")
+    _checked(bool(_get(mat,"two_sided"))==profile["two_sided"],"Explicit two-sided policy did not persist")
+    if mode=="masked":
+        import math
+        _checked(math.isclose(float(_get(mat,"opacity_mask_clip_value")),profile["opacity_mask_clip"],rel_tol=0,abs_tol=1e-6),"Opacity mask cutoff did not persist")
+
+
 def _build_material(u,tools,out,record,files,texture_cache,skeletal=False):
+    profile=contract.validate_surface_profile(record)
     mel = u.MaterialEditingLibrary
     name = _asset_name("M_",record["name"])
     mat = tools.create_asset(name,out+"/Materials",u.Material,u.MaterialFactoryNew())
@@ -101,8 +112,14 @@ def _build_material(u,tools,out,record,files,texture_cache,skeletal=False):
         return mul,""
     t=record["textures"]
     opacity=record["opacity"]
-    translucent = "opacity" in t or opacity < 1.0
-    if translucent:
+    mode=profile["blend_mode"] if profile else ("translucent" if "opacity" in t or opacity < 1.0 else "opaque")
+    if profile:
+        _set(mat,"blend_mode",getattr(u.BlendMode,"BLEND_"+mode.upper()))
+        _set(mat,"two_sided",profile["two_sided"])
+        if mode=="masked":
+            _set(mat,"opacity_mask_clip_value",float(profile["opacity_mask_clip"]))
+        _verify_surface_profile(u,mat,profile)
+    if mode=="translucent":
         _set(mat,"blend_mode",u.BlendMode.BLEND_TRANSLUCENT)
         _set(mat,"translucency_lighting_mode",u.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
         _checked(_get(mat,"blend_mode")==u.BlendMode.BLEND_TRANSLUCENT,"Opacity blend mode did not persist")
@@ -115,7 +132,8 @@ def _build_material(u,tools,out,record,files,texture_cache,skeletal=False):
     ]
     if "dielectric_specular" in record:
         specs.append(("dielectric_specular","MP_SPECULAR",contract.dielectric_specular_to_ue(record["dielectric_specular"])))
-    if translucent: specs.append(("opacity","MP_OPACITY",opacity))
+    if mode=="translucent": specs.append(("opacity","MP_OPACITY",opacity))
+    elif mode=="masked": specs.append(("opacity","MP_OPACITY_MASK",opacity))
     if "normal" in t: specs.append(("normal","MP_NORMAL",None))
     for row,(role,property_name,factor) in enumerate(specs):
         if role in t:
@@ -145,6 +163,8 @@ def _build_material(u,tools,out,record,files,texture_cache,skeletal=False):
     compile_errors=mel.recompile_material(mat)
     _checked(not compile_errors,"Material compilation failed for "+record["name"]+": "+str(compile_errors))
     _save(u,mat)
+    if profile:
+        _verify_surface_profile(u,mat,profile)
     return mat
 
 def _slot_data(u,mesh):
@@ -157,7 +177,7 @@ def _slot_data(u,mesh):
         names.append((original,str(_get(row,"material_slot_name"))))
     return key,rows,names
 
-def _verify_repeat(u,receipt,workspace,digest,expected_names,expected_mesh_type,expected_character=None,expected_scene=None):
+def _verify_repeat(u,receipt,workspace,digest,expected_names,expected_mesh_type,expected_character=None,expected_scene=None,expected_profiles=None):
     _checked(receipt.get("state")=="imported" and receipt.get("digest")==digest and receipt.get("asset_root")==workspace,
              "Destination exists without matching completed receipt; not overwriting it")
     _checked(receipt.get("mesh_type")==expected_mesh_type and expected_mesh_type in ("static","skeletal"),"Receipt mesh classification does not match manifest")
@@ -182,6 +202,12 @@ def _verify_repeat(u,receipt,workspace,digest,expected_names,expected_mesh_type,
             _checked(bound and mats[name] in paths and _object_path(bound)==mats[name],"Material assignment changed; leave user's edits untouched")
             if receipt.get("skeletal_material_usage"):
                 _checked(usage.has_skeletal_usage(u,bound),"Skeletal material usage changed; leave user's edits untouched")
+    for name,profile in (expected_profiles or {}).items():
+        bound=u.EditorAssetLibrary.load_asset(mats[name])
+        _checked(bound is not None,"Explicit surface profile material is missing")
+        _verify_surface_profile(u,bound,profile)
+        if profile["blend_mode"]=="masked" and hasattr(u.MaterialEditingLibrary,"get_material_property_input_node"):
+            _checked(u.MaterialEditingLibrary.get_material_property_input_node(bound,u.MaterialProperty.MP_OPACITY_MASK),"Opacity mask input is missing")
     if expected_character is not None:
         _checked(receipt.get("character",{}).get("source")==expected_character,"Character receipt missing source metadata")
         geometry=[u.EditorAssetLibrary.load_asset(p) for p in paths if p.startswith(workspace+"/Geometry/")]
@@ -207,7 +233,7 @@ def import_bundle(manifest_path, destination="/Game/BlenderUEBridge", material_b
     if lib.does_directory_exist(out):
         _checked(rp.is_file(),"Destination already exists without a completion receipt: "+out+"; no existing asset was overwritten")
         old=json.loads(rp.read_text(encoding="utf8"))
-        result=_verify_repeat(u,old,out,digest,wanted,m["mesh_type"],m.get("character"),m.get("scene"))
+        result=_verify_repeat(u,old,out,digest,wanted,m["mesh_type"],m.get("character"),m.get("scene"),{r["name"]:r["surface_profile"] for r in m["materials"] if "surface_profile" in r})
         u.log("Blender UE Bridge: existing asset bindings verified: "+out)
         return result
     _checked(not rp.exists(),"Receipt exists but content directory is missing; choose a new destination")

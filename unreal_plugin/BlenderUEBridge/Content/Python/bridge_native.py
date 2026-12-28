@@ -104,6 +104,7 @@ def plan_companion(bundle):
         return keys[key]
     for row in bundle["manifest"]["materials"]:
         original=row["name"]
+        _need("surface_profile" not in row, original+": explicit surface profile requires verified graph path; native glTF profile semantics unqualified")
         _need("dielectric_specular" not in row,
               original+": explicit dielectric specular requires verified graph path; native glTF extension semantics unqualified")
         wire=_identity("M_",original)

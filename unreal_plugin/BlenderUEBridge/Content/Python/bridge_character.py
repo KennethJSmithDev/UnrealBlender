@@ -137,6 +137,14 @@ def read_character(u,meshes,geo,spec):
         _check(tracks is not None,"Native animation bone tracks absent or incompatible with character. "
                "Expected source bones=%r, native bones=%r, raw return (%s)=%r, tracks=%r, model_tracks=%r, model_error=%r"
                % (sorted(expected),bones,type(raw_tracks).__name__,raw_tracks,track_names,model_tracks,model_error))
+        evaluation=wanted.get("evaluation")
+        if evaluation is not None:
+            _check(evaluation.get("mode")=="sampled_same_armature_constraints"
+                   and set(evaluation.get("changing_bones",()))<=expected
+                   and bool(evaluation.get("changing_bones")),
+                   "Invalid evaluated animation source declaration")
+            _check(set(evaluation["changing_bones"])<=set(tracks),
+                   "Native animation missing a declared changing evaluated bone track")
         # Output sampling may be retimed by native importer; record rather than
         # invent a source-action identity or assert exact per-key pose parity.
         result["animation"]={"path":_path(clip),"name":str(clip.get_name()),
@@ -144,4 +152,8 @@ def read_character(u,meshes,geo,spec):
             "duration_tolerance_seconds":tolerance,"sampled_frames":frames,"sampled_keys":keys,
             "sampled_fps":frames/duration,"tracks":tracks,"raw_track_names":track_names,
             "library_raw_track_names":library_track_names,"track_readback_api":track_api}
+        if evaluation is not None:
+            result["animation"]["evaluation"]={"source":evaluation,
+                "changing_tracks_present":True,
+                "transform_parity":"not established by native track identity readback"}
     return result

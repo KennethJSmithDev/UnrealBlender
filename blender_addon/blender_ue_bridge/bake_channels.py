@@ -11,7 +11,7 @@ import math
 import struct
 import zlib
 
-from .pbr_export import UnsupportedGraph, _canon_uv
+from .pbr_export import UnsupportedGraph, _canon_uv, _image_link, _resolve
 
 
 RESOLUTIONS = (32, 64, 128, 256)
@@ -32,7 +32,7 @@ def _key(a):
     return a.as_pointer() if hasattr(a, "as_pointer") else id(a)
 
 
-def validate_source(socket, uv_layers):
+def _inspect_source(socket, uv_layers):
     """Prove a static, UV0-only linked channel is in the bake subset.
 
     Return referenced images for the caller's file/load validation. Unsupported
@@ -45,17 +45,61 @@ def validate_source(socket, uv_layers):
     if not socket.is_linked:
         raise UnsupportedGraph("baking applies only to a linked procedural channel")
     visited, active, images, image_keys = set(), set(), [], set()
+    checked_groups, active_groups = set(), set()
+    group_node_count = 0
 
-    def visit_input(inp, depth):
+    def validate_group(tree):
+        """Inspect every node in a referenced group, not just the used output.
+
+        No arbitrary/custom shader node or animated/recursive tree is passed to
+        Cycles by this extension. Nested groups remain independent datablocks;
+        only the copied outer material is edited during the actual bake.
+        """
+        nonlocal group_node_count
+        if tree is None or getattr(tree, "animation_data", None):
+            raise UnsupportedGraph("unavailable or animated procedural group")
+        key = _key(tree)
+        if key in active_groups or len(active_groups) >= 16:
+            raise UnsupportedGraph("recursive or overly deep procedural group")
+        if key in checked_groups:
+            return
+        active_groups.add(key)
+        nodes = tuple(tree.nodes)
+        group_node_count += len(nodes)
+        if group_node_count > 128:
+            raise UnsupportedGraph("procedural group contents exceed the node budget")
+        if sum(n.type == "GROUP_OUTPUT" and n.is_active_output for n in nodes) != 1:
+            raise UnsupportedGraph("procedural group requires one active output")
+        for node in nodes:
+            if (node.type not in _NODES | {"GROUP", "GROUP_INPUT", "GROUP_OUTPUT", "FRAME"}
+                    or getattr(node, "mute", False)):
+                raise UnsupportedGraph("unsupported procedural group node: " + node.type)
+            if node.type == "GROUP":
+                validate_group(getattr(node, "node_tree", None))
+        active_groups.remove(key)
+        checked_groups.add(key)
+
+    def source_link(inp, frames):
+        return _resolve(inp, frames, source_socket=True, group_guard=validate_group)
+
+    def visit_input(inp, depth, frames=()):
         if not inp.is_linked:
             return
         if depth > 32:
             raise UnsupportedGraph("bake graph is too deep")
-        links = tuple(inp.links)
-        if len(links) != 1 or not getattr(links[0], "is_valid", True) or getattr(links[0], "is_muted", False):
-            raise UnsupportedGraph("bake requires one valid active link per input")
-        node, output = links[0].from_node, links[0].from_socket
-        mark = (_key(node), getattr(output, "identifier", output.name))
+        node, output, frames = source_link(inp, frames)
+        if node is None:
+            # A linked Group Input may resolve to the actual instance's
+            # unlinked numeric default. Never treat an opaque object as a
+            # constant shader parameter.
+            try:
+                values = (output,) if isinstance(output, (float, int)) else tuple(output)
+                if not 1 <= len(values) <= 4 or any(not math.isfinite(x) for x in values):
+                    raise ValueError()
+            except (TypeError, ValueError):
+                raise UnsupportedGraph("procedural group requires a finite numeric instance default")
+            return
+        mark = (_key(node), getattr(output, "identifier", output.name), tuple(_key(f) for f in frames))
         if mark in active or len(visited) + len(active) >= 128:
             raise UnsupportedGraph("cyclic or overly large bake graph")
         if mark in visited:
@@ -77,9 +121,8 @@ def validate_source(socket, uv_layers):
             if getattr(node, "vector_type", None) != "POINT" or output.name != "Vector":
                 raise UnsupportedGraph("baking supports only a POINT Mapping Vector output")
             vector = node.inputs.get("Vector")
-            links_in = tuple(vector.links) if vector is not None and vector.is_linked else ()
-            if (len(links_in) != 1 or links_in[0].from_node.type not in ("TEX_COORD", "UVMAP")
-                    or links_in[0].from_socket.name != "UV"):
+            v_node, v_output, _ = source_link(vector, frames) if vector is not None and vector.is_linked else (None, None, ())
+            if (v_node is None or v_node.type not in ("TEX_COORD", "UVMAP") or v_output.name != "UV"):
                 raise UnsupportedGraph("Mapping requires a direct UV0 coordinate link")
             for field in ("Location", "Rotation", "Scale"):
                 param = node.inputs.get(field)
@@ -145,25 +188,73 @@ def validate_source(socket, uv_layers):
         # Traversing every linked input is intentionally conservative, including
         # linked but inactive alternatives exposed by a shader node.
         for child in children:
-            visit_input(child, depth + 1)
+            visit_input(child, depth + 1, frames)
         active.remove(mark)
         visited.add(mark)
 
     visit_input(socket, 0)
-    return tuple(images)
+    return tuple(images), bool(checked_groups)
 
 
-def validate_mesh_domain(meshes):
-    """A nonperiodic UV-domain snapshot must fit [0,1] on source UV0."""
+def validate_source(socket, uv_layers):
+    """Return validated source image references; never evaluate shader nodes."""
+    return _inspect_source(socket, uv_layers)[0]
+
+
+def _repeat_scalar(socket, role, uv_layers, validated_images, grouped=False):
+    """Conservatively prove a direct image-to-luminance map is UV0-periodic.
+
+    Reuse strict direct color-image admission (including identity Mapping,
+    first-layer UV semantics and REPEAT filtering), as well as the independent
+    procedural source guard. Do not infer periodicity from arbitrary UV math,
+    groups, noise, color mixes or transformed coordinates. Cycles evaluates
+    Blender's implicit color-to-float conversion in scene-linear space.
+    """
+    if grouped or role not in ("roughness", "metallic"):
+        return False
+    try:
+        image, component, _space = _image_link(socket, "base_color", uv_layers)
+        return (component == "rgb" and len(validated_images) == 1
+                and _key(validated_images[0]) == _key(image))
+    except (UnsupportedGraph, AttributeError, TypeError, ValueError, RuntimeError):
+        return False
+
+
+def can_repeat_scalar(socket, role, uv_layers):
+    """Return false unless both the bake source and periodicity are proven."""
+    try:
+        refs, grouped = _inspect_source(socket, uv_layers)
+        return _repeat_scalar(socket, role, uv_layers, refs, grouped)
+    except (UnsupportedGraph, AttributeError, TypeError, ValueError, RuntimeError):
+        return False
+
+
+def validate_mesh_domain(meshes, repeat=False):
+    """Only a proven period-one channel may use UV0 outside the unit square."""
     if not meshes:
         raise UnsupportedGraph("bake has no source mesh owners")
     for mesh_obj in meshes:
         layers = mesh_obj.data.uv_layers
         if not len(layers) or not len(layers[0].data):
             raise UnsupportedGraph("baking requires UV0 coordinates")
-        if any(not math.isfinite(x) or x < 0.0 or x > 1.0
+        if any(not math.isfinite(x) or (not repeat and (x < 0.0 or x > 1.0))
                for loop in layers[0].data for x in loop.uv[:2]):
-            raise UnsupportedGraph("baking requires all source UV0s in the [0,1] square")
+            raise UnsupportedGraph("repeating bake requires finite source UV0s"
+                                   if repeat else "baking requires all source UV0s in the [0,1] square")
+
+
+def validate_bake_request(socket, role, uv_layers, meshes):
+    """Shared read-only export/preflight admission; return the wrap policy.
+
+    The caller still needs to confirm external-file availability and the
+    actual Cycles result. This guard never loads or evaluates a source file.
+    """
+    if role not in _ROLES:
+        raise UnsupportedGraph("unsupported bake role " + role)
+    refs, grouped = _inspect_source(socket, uv_layers)
+    repeat = _repeat_scalar(socket, role, uv_layers, refs, grouped)
+    validate_mesh_domain(meshes, repeat=repeat)
+    return repeat
 
 
 def _chunk(kind, data):
@@ -211,13 +302,16 @@ class ChannelBaker:
         self.resolution = _resolution(resolution)
         self.count = 0
 
+    can_repeat_scalar = staticmethod(can_repeat_scalar)
+
     def __call__(self, material, socket, role, uv_layers):
         if role not in _ROLES:
             raise UnsupportedGraph("unsupported bake role " + role)
         if self.count >= MAX_CHANNELS:
             raise UnsupportedGraph("bundle exceeds the 16-channel bake budget")
         self.count += 1
-        images = validate_source(socket, uv_layers)
+        images, grouped = _inspect_source(socket, uv_layers)
+        repeat = _repeat_scalar(socket, role, uv_layers, images, grouped)
         pixels = self._bake(material, socket, role, uv_layers[0][0], images)
         color = role in _COLOR
         data = encode_png(pixels, self.resolution, color)
@@ -227,7 +321,7 @@ class ChannelBaker:
             dest.write_bytes(data)
         return {"path": dest.relative_to(self.staging).as_posix(),
                 "channel": "rgb" if color else "r",
-                "color_space": "sRGB" if color else "Linear", "addressing": "clamp"}
+                "color_space": "sRGB" if color else "Linear", "addressing": "wrap" if repeat else "clamp"}
 
     def _bake(self, material, socket, role, uv_name, images):
         import bpy

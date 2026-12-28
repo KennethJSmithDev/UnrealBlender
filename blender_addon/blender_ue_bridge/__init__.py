@@ -106,37 +106,44 @@ def _prove_grayscale(image, encoded_path=None):
         return False
 
 
-def _write_image(image, staging, bpy):
-    """Export only supported image payload formats, without leaking source paths."""
+def _image_source(image, bpy):
+    """Open the exact existing image source; callers perform no source writes."""
     if getattr(image, "is_dirty", False):
         raise UnsupportedGraph("image has unsaved pixel changes; save it first")
     packed = getattr(image, "packed_file", None)
-    source = None
+    if packed is not None:
+        import io
+        return io.BytesIO(packed.data)
+    raw = getattr(image, "filepath", "")
+    if not raw:
+        raise UnsupportedGraph("image has no saved or packed source")
+    src = Path(bpy.path.abspath(raw, library=getattr(image, "library", None)))
+    if not src.is_file():
+        raise UnsupportedGraph("image source not found: " + image.name)
+    return src.open("rb")
+
+
+def _image_header(source, image):
+    """Check the same payload signature during dry-run admission and export."""
+    header = source.read(32)
+    ext = ".png" if header.startswith(b"\x89PNG\r\n\x1a\n") else (
+        ".jpg" if header.startswith(b"\xff\xd8\xff") else None)
+    if ext is None:
+        raise UnsupportedGraph("only PNG/JPEG images are supported; convert " + image.name)
+    return ext, header
+
+
+def _write_image(image, staging, bpy):
+    """Export supported image payloads without leaking source paths."""
+    source = _image_source(image, bpy)
     temp = None
-    if packed is None:
-        raw = getattr(image, "filepath", "")
-        if not raw:
-            raise UnsupportedGraph("image has no saved or packed source")
-        src = Path(bpy.path.abspath(raw, library=getattr(image, "library", None)))
-        if not src.is_file():
-            raise UnsupportedGraph("image source not found: " + image.name)
-        source = src.open("rb")
     try:
-        if packed is not None:
-            import io
-            source = io.BytesIO(packed.data)
         root = staging / "textures"
         root.mkdir(exist_ok=True)
         sha = hashlib.sha256()
         with tempfile.NamedTemporaryFile(dir=root, prefix="writing-", delete=False) as f:
             temp = Path(f.name)
-            header = source.read(32)
-            # Use the encoded file signature (not an artist-controlled name or
-            # path). UE built-in TextureFactory decodes these formats directly.
-            ext = ".png" if header.startswith(b"\x89PNG\r\n\x1a\n") else (
-                ".jpg" if header.startswith(b"\xff\xd8\xff") else None)
-            if ext is None:
-                raise UnsupportedGraph("only PNG/JPEG images are supported; convert " + image.name)
+            ext, header = _image_header(source, image)
             sha.update(header); f.write(header)
             while True:
                 block = source.read(1 << 20)
@@ -155,29 +162,10 @@ def _write_image(image, staging, bpy):
             temp.unlink()
 
 
-def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_resolution=64,
-                  export_animation=False, export_morphs=False, scene_metadata=False):
-    """Export into a *new* directory. Returns a manifest dict on success.
-
-    For scripts: import blender_ue_bridge; export_bundle(bpy.context, new_dir).
-    Select every desired mesh and any controlling armature before export.
-    Opt in to bounded UV0 channel snapshots with bake_procedural=True.
-    Character animation/morphs are explicit opt-ins for one selected skeletal
-    mesh and its armature. Scene metadata is a source-space snapshot only.
-    """
-    import bpy
-    from .bake_channels import ChannelBaker, validate_mesh_domain
-    if bake_procedural and not strict:
-        raise ValueError("Procedural baking requires strict validation")
-    if bpy.app.version[:2] < (4, 2):
-        raise ValueError("Blender 4.2 or newer required")
+def _selection_contract(context):
+    """Shared strict preflight/export selection admission."""
     if context.mode != "OBJECT":
         raise ValueError("Switch to Object Mode before exporting")
-    output = Path(output_dir).expanduser().absolute()
-    if os.path.lexists(output):
-        raise FileExistsError("Choose a new bundle name; existing bundles are never overwritten")
-    if not output.parent.is_dir():
-        raise ValueError("Choose an existing parent directory")
     objects = list(context.selected_objects)
     meshes = [obj for obj in objects if obj.type == "MESH"]
     if not meshes:
@@ -197,18 +185,15 @@ def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_
         raise ValueError("Export either static meshes or meshes driven by one selected armature, never a mixture")
     else:
         mesh_type = "skeletal"
-    character = scene_info = None
-    if export_animation or export_morphs:
-        from .character_transfer import character_record
-        character = character_record(context.scene, meshes, armatures, export_animation, export_morphs)
-    if scene_metadata:
-        from .character_transfer import scene_record
-        scene_info = scene_record(context.scene, objects)
+    return objects, meshes, armatures, mesh_type
+
+
+def _material_owners(meshes):
+    """Shared exact material slot and first UV owner checks."""
     # Verify the same first UV layer convention for all owners of each material.
     owners = {}
     owner_meshes = {}
     mats = {}
-    bundle_warnings = []
     for obj in sorted(meshes, key=lambda o: o.name):
         uvs = obj.data.uv_layers
         first = uvs[0].name if len(uvs) else None
@@ -225,6 +210,66 @@ def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_
             owner_meshes.setdefault(folded, []).append(obj)
         if not len(obj.material_slots):
             raise ValueError("No material assigned to mesh: " + obj.name)
+    return mats, owners, owner_meshes
+
+
+def _apply_surface_profile(record, profile):
+    """Artist-selected target policy. Never infer a mask from fractional alpha."""
+    import math
+    if not isinstance(profile, dict):
+        raise ValueError("Surface profile must be an object")
+    mode = profile.get("blend_mode")
+    fields = {"blend_mode", "two_sided"} | ({"opacity_mask_clip"} if mode == "masked" else set())
+    if mode not in ("opaque", "masked", "translucent") or set(profile) != fields or type(profile.get("two_sided")) is not bool:
+        raise ValueError("Invalid explicit surface profile")
+    alpha = "opacity" in record["textures"] or record["opacity"] < 1.0
+    if (mode == "opaque" and alpha) or (mode in ("masked", "translucent") and not alpha):
+        raise ValueError("Surface profile conflicts with admitted alpha input")
+    if mode == "masked":
+        clip = profile["opacity_mask_clip"]
+        if type(clip) not in (int, float) or not math.isfinite(clip) or not 0 < clip < 1:
+            raise ValueError("Mask cutoff must be finite and strictly between 0 and 1")
+    record["surface_profile"] = dict(profile)
+
+
+def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_resolution=64,
+                  export_animation=False, export_morphs=False, scene_metadata=False,
+                  surface_profiles=None):
+    """Export into a *new* directory. Returns a manifest dict on success.
+
+    For scripts: import blender_ue_bridge; export_bundle(bpy.context, new_dir).
+    Select every desired mesh and any controlling armature before export.
+    Opt in to bounded UV0 channel snapshots with bake_procedural=True.
+    Character animation/morphs are explicit opt-ins for one selected skeletal
+    mesh and its armature. Scene metadata is a source-space snapshot only.
+    surface_profiles maps exact material names to explicit target blend/culling policies.
+    """
+    import bpy
+    from .bake_channels import ChannelBaker, validate_bake_request
+    if bake_procedural and not strict:
+        raise ValueError("Procedural baking requires strict validation")
+    if bpy.app.version[:2] < (4, 2):
+        raise ValueError("Blender 4.2 or newer required")
+    objects, meshes, armatures, mesh_type = _selection_contract(context)
+    output = Path(output_dir).expanduser().absolute()
+    if os.path.lexists(output):
+        raise FileExistsError("Choose a new bundle name; existing bundles are never overwritten")
+    if not output.parent.is_dir():
+        raise ValueError("Choose an existing parent directory")
+    character = scene_info = None
+    if export_animation or export_morphs:
+        from .character_transfer import character_record
+        character = character_record(context.scene, meshes, armatures, export_animation, export_morphs)
+    if scene_metadata:
+        from .character_transfer import scene_record
+        scene_info = scene_record(context.scene, objects)
+    mats, owners, owner_meshes = _material_owners(meshes)
+    surface_profiles = {} if surface_profiles is None else surface_profiles
+    if not isinstance(surface_profiles, dict) or not set(surface_profiles) <= {m.name for m in mats.values()}:
+        raise ValueError("Surface profiles must reference exact selected material names")
+    if surface_profiles and not strict:
+        raise ValueError("Explicit surface profiles require strict material admission")
+    bundle_warnings = []
     with tempfile.TemporaryDirectory(prefix=".blender-ue-export-", dir=output.parent) as work:
         staging = Path(work) / "bundle"
         staging.mkdir()
@@ -248,15 +293,11 @@ def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_
 
         materials = []
         baker = ChannelBaker(context, staging, bake_resolution) if bake_procedural else None
-        approved_domains = set()
 
         def bake_texture(material, socket, role, uv_layers):
             key = material.name.casefold()
-            if key not in approved_domains:
-                validate_mesh_domain(owner_meshes[key])
-                approved_domains.add(key)
-            result = baker(material, socket, role, uv_layers)
-            return result
+            validate_bake_request(socket, role, uv_layers, owner_meshes[key])
+            return baker(material, socket, role, uv_layers)
 
         if baker:
             bake_texture.resolution = baker.resolution
@@ -265,6 +306,9 @@ def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_
             entry, notes = analyse_material(mats[key], owners[key], save_image, strict=strict,
                                             grayscale_proof=grayscale_proof,
                                             bake_texture=bake_texture if baker else None)
+            if entry["name"] in surface_profiles:
+                _apply_surface_profile(entry, surface_profiles[entry["name"]])
+                notes.append(entry["name"] + ": explicit target surface profile; source renderer equivalence is not asserted")
             materials.append(entry)
             bundle_warnings.extend(notes)
         # A grayscale candidate can be staged before its proof fails, and a
@@ -334,7 +378,7 @@ def _build_operator():
         bake_resolution: EnumProperty(name="Bake resolution", default="64",
                                     items=[(str(n), f"{n} x {n}", "") for n in (32,64,128,256)])
         export_animation: BoolProperty(name="Export active bone animation", default=False,
-                                      description="Transfer one directly active armature Action; no NLA or constraint-dependent clips")
+                                      description="Transfer one active armature Action; supported same-armature constraints sampled within a bounded clip, no NLA or drivers")
         export_morphs: BoolProperty(name="Transfer relative morph targets", default=False,
                                     description="Declare neutral, Basis-relative, unanimated shape targets for one skeletal mesh")
         scene_metadata: BoolProperty(name="Record source scene metadata", default=False,
@@ -371,11 +415,21 @@ def register():
     _operator = _build_operator()
     bpy.utils.register_class(_operator)
     bpy.types.TOPBAR_MT_file_export.append(_menu)
+    try:
+        from . import preflight
+        preflight.register()
+    except Exception:
+        bpy.types.TOPBAR_MT_file_export.remove(_menu)
+        bpy.utils.unregister_class(_operator)
+        _operator = None
+        raise
 
 
 def unregister():
     import bpy
     global _operator
+    from . import preflight
+    preflight.unregister()
     bpy.types.TOPBAR_MT_file_export.remove(_menu)
     bpy.utils.unregister_class(_operator)
     _operator = None

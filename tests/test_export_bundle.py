@@ -141,6 +141,19 @@ class BundleExportTests(unittest.TestCase):
             with self.assertRaises(ValueError):self.export(bake_procedural=True,bake_resolution=32)
         self.assertEqual(list(self.root.iterdir()),[])
         self.assertEqual(self.calls,[])
+    def test_explicit_surface_profile_and_invalid_target(self):
+        self.principled.inputs["Alpha"]=s(.5)
+        profile={"blend_mode":"masked","two_sided":True,"opacity_mask_clip":.4}
+        result=self.export(surface_profiles={self.mat.name:profile})
+        self.assertEqual(result["materials"][0]["surface_profile"],profile)
+        self.assertEqual(contract.prepare_bundle(self.root/"hero.uebridge"/"manifest.json")["manifest"],result)
+        with patch.dict(sys.modules,{"bpy":self.bpy}):
+            with self.assertRaises(ValueError):
+                addon.export_bundle(self.context,self.root/"bad.uebridge",surface_profiles={"unselected":profile})
+            with self.assertRaises(ValueError):
+                addon.export_bundle(self.context,self.root/"bad.uebridge",surface_profiles={self.mat.name:{"blend_mode":"opaque","two_sided":True}})
+        self.assertFalse((self.root/"bad.uebridge").exists())
+
     def test_omitted_armature_rejected_before_fbx_call(self):
         self.mesh.find_armature=lambda:N(name="Rig",type="ARMATURE")
         with self.assertRaises(ValueError):self.export()

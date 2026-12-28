@@ -47,6 +47,116 @@ def decode_png(blob):
 
 
 class BakeGraphTests(unittest.TestCase):
+    def test_static_nested_group_uses_actual_instance_defaults_and_uv_sources(self):
+        def link(node,name,ident,kind):
+            value=s(link=(node,name))
+            value.type=kind
+            value.links[0].from_socket=N(name=name,identifier=ident,type=kind)
+            return value
+        def port(value,ident,kind):
+            value.identifier=ident
+            value.type=kind
+            return value
+        uv=N(type="TEX_COORD",inputs={})
+        group_in=N(type="GROUP_INPUT")
+        noise=N(type="TEX_NOISE",noise_dimensions="3D",inputs={
+            "Vector":link(group_in,"Coordinates","uv_input","VECTOR"),
+            "Scale":link(group_in,"Scale","scale_input","VALUE"),
+        })
+        group_out=N(type="GROUP_OUTPUT",is_active_output=True,inputs={
+            "Output":port(link(noise,"Fac","Fac","VALUE"),"result","VALUE")})
+        tree=N(nodes=[group_in,noise,group_out],animation_data=None)
+        def instance(coordinate="UV", scale=.5):
+            return N(type="GROUP",node_tree=tree,inputs={
+                "Coordinates":port(link(uv,coordinate,coordinate,"VECTOR"),"uv_input","VECTOR"),
+                "Scale":port(s(scale),"scale_input","VALUE")})
+        good=instance()
+        first=link(good,"Output","result","VALUE")
+        outer_out=N(type="GROUP_OUTPUT",is_active_output=True,inputs={
+            "Outer Output":port(first,"outer_result","VALUE")})
+        outer=N(type="GROUP",inputs={},node_tree=N(nodes=[good,outer_out],animation_data=None))
+        root=link(outer,"Outer Output","outer_result","VALUE")
+        self.assertEqual(bake.validate_source(root,UV),())
+        self.assertFalse(bake.can_repeat_scalar(root,"roughness",UV))
+        # Two instances share the same internal node pointers but not their
+        # coordinate/default bindings. Never memoize just the child node.
+        bad=instance("Generated")
+        combine=N(type="MATH",inputs={"A":root,"B":link(bad,"Output","result","VALUE")})
+        with self.assertRaisesRegex(UnsupportedGraph,"UV"):
+            bake.validate_source(link(combine,"Value","Value","VALUE"),UV)
+        good.inputs["Scale"].default_value=float("nan")
+        with self.assertRaisesRegex(UnsupportedGraph,"finite numeric"):
+            bake.validate_source(root,UV)
+        good.inputs["Scale"].default_value=.5
+        for node in (N(type="SCRIPT"),N(type="GROUP",node_tree=tree,inputs={})):
+            tree.nodes.append(node)
+            try:
+                with self.assertRaises(UnsupportedGraph):bake.validate_source(root,UV)
+            finally: tree.nodes.pop()
+        tree.animation_data=N()
+        with self.assertRaises(UnsupportedGraph):bake.validate_source(root,UV)
+        tree.animation_data=None
+        # A mismatched interface type is not silently coerced.
+        group_out.inputs["Output"].type="RGBA"
+        with self.assertRaises(UnsupportedGraph):bake.validate_source(root,UV)
+
+    def test_repeat_scalar_requires_direct_period_one_image_color(self):
+        img,out=image("sRGB")
+        socket=s(link=(img,out))
+        self.assertTrue(bake.can_repeat_scalar(socket,"roughness",UV))
+        self.assertTrue(bake.can_repeat_scalar(socket,"metallic",UV))
+        for role in ("base_color","opacity","emissive","normal"):
+            self.assertFalse(bake.can_repeat_scalar(socket,role,UV))
+        self.assertFalse(bake.can_repeat_scalar(s(link=(img,"Alpha")),"roughness",UV))
+        uv=N(type="UVMAP",uv_map="UVMap",inputs={})
+        inputs={"Vector":s(link=(uv,"UV")),"Location":s((0.,0.,0.)),
+                "Rotation":s((0.,0.,0.)),"Scale":s((1.,1.,1.))}
+        mapping=N(type="MAPPING",vector_type="POINT",inputs=inputs)
+        img.inputs["Vector"]=s(link=(mapping,"Vector"))
+        self.assertTrue(bake.can_repeat_scalar(socket,"metallic",UV))
+        for field,value in (
+            ("Scale",s((2.,2.,1.))),("Location",s((.2,0,0))),
+            ("Vector",s(link=(uv,"Generated"))),("Vector",s()),
+            ("Rotation",s(link=(uv,"UV"))),
+        ):
+            with patch.dict(inputs,{field:value}),self.subTest(field=field):
+                self.assertFalse(bake.can_repeat_scalar(socket,"roughness",UV))
+        for obj,name,val in ((uv,"uv_map","UV2"),(mapping,"vector_type","TEXTURE"),
+                             (img,"extension","EXTEND"),(img,"interpolation","Closest"),
+                             (img.image,"source","TILED"),(img.image,"alpha_mode","PREMUL")):
+            with patch.object(obj,name,val),self.subTest(name=name,val=val):
+                self.assertFalse(bake.can_repeat_scalar(socket,"roughness",UV))
+        self.assertFalse(bake.can_repeat_scalar(socket,"roughness",[("UVMap","Other")]))
+        mixed=N(type="MATH",inputs={"Value":socket})
+        self.assertFalse(bake.can_repeat_scalar(s(link=(mixed,"Value")),"roughness",UV))
+
+    def test_repeat_domain_still_requires_finite_nonempty_uv0(self):
+        def mesh(points):
+            return N(data=N(uv_layers=[N(data=[N(uv=p) for p in points])]))
+        tiled=mesh([(-3.2,-1.),(6.,8.),(.3,.9)])
+        bake.validate_mesh_domain([tiled],repeat=True)
+        with self.assertRaises(UnsupportedGraph):bake.validate_mesh_domain([tiled])
+        for pts in ([],[(float("nan"),0.)],[(0.,float("inf"))]):
+            with self.subTest(pts=pts),self.assertRaises(UnsupportedGraph):
+                bake.validate_mesh_domain([mesh(pts)],repeat=True)
+
+    def test_group_bake_does_not_inherit_periodic_addressing(self):
+        img,out=image("Non-Color")
+        inner=s(link=(img,out));inner.type="RGBA";inner.identifier="color_result"
+        inner.links[0].from_socket.type="RGBA"
+        output=N(type="GROUP_OUTPUT",is_active_output=True,inputs={"Color":inner})
+        group=N(type="GROUP",inputs={},node_tree=N(nodes=[img,output],animation_data=None))
+        root=s(link=(group,"Color"))
+        root.type="RGBA"
+        root.links[0].from_socket.type="RGBA";root.links[0].from_socket.identifier="color_result"
+        self.assertEqual(bake.validate_source(root,UV),(img.image,))
+        self.assertFalse(bake.can_repeat_scalar(root,"roughness",UV))
+        def mesh(uv):
+            return N(data=N(uv_layers=[N(data=[N(uv=uv)])]))
+        self.assertFalse(bake.validate_bake_request(root,"roughness",UV,[mesh((.5,.5))]))
+        with self.assertRaisesRegex(UnsupportedGraph,r"\[0,1\]"):
+            bake.validate_bake_request(root,"roughness",UV,[mesh((1.25,.5))])
+
     def test_rgba_mix_admits_only_static_uniform_color_interface(self):
         def inp(identifier, kind, value=None, linked=None, enabled=True):
             socket=s(value, linked)
@@ -162,6 +272,18 @@ class BakeGraphTests(unittest.TestCase):
 
 
 class PNGEncodingTests(unittest.TestCase):
+    def test_repeating_luminance_descriptors_are_linear_r_wrap(self):
+        img,out=image("sRGB")
+        chan=s(link=(img,out))
+        with tempfile.TemporaryDirectory() as temp:
+            baker=bake.ChannelBaker(None,Path(temp),SIZE)
+            with patch.object(baker,"_bake",return_value=pixels(.4,.4,.4)):
+                desc=baker(N(name="test"),chan,"roughness",UV)
+                self.assertEqual((desc["channel"],desc["color_space"],desc["addressing"]),("r","Linear","wrap"))
+                base=baker(N(name="test"),chan,"base_color",UV)
+                self.assertEqual((base["channel"],base["color_space"],base["addressing"]),("rgb","sRGB","clamp"))
+            self.assertEqual(baker.count,2)
+
     def test_linear_scalar_and_srgb_color_encode_different_exact_samples(self):
         data=pixels(.18,.18,.18)
         # Blender gives bottom-up. Distinguish top and bottom origin.

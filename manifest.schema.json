@@ -21,6 +21,7 @@
         "emissive_strength":{"type":"number","minimum":0},
         "opacity":{"type":"number","minimum":0,"maximum":1},
         "dielectric_specular":{"type":"object","required":["ior","level"],"properties":{"ior":{"enum":[1.45,1.5]},"level":{"type":"number","minimum":0,"maximum":1}},"additionalProperties":false},
+        "surface_profile":{"type":"object","required":["blend_mode","two_sided"],"properties":{"blend_mode":{"enum":["opaque","masked","translucent"]},"two_sided":{"type":"boolean"},"opacity_mask_clip":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1}},"additionalProperties":false,"allOf":[{"if":{"properties":{"blend_mode":{"const":"masked"}}},"then":{"required":["opacity_mask_clip"]},"else":{"not":{"required":["opacity_mask_clip"]}}}]},
         "textures":{"type":"object","propertyNames":{"enum":["base_color","metallic","roughness","normal","emissive","opacity"]},"additionalProperties":{"type":"object","required":["path","channel","color_space"],"properties":{"path":{"type":"string","minLength":1},"channel":{"enum":["r","g","b","a","rgb"]},"color_space":{"enum":["sRGB","Linear"]},"addressing":{"enum":["clamp","wrap"],"default":"wrap"}}}}
       }
     }}
@@ -37,7 +38,8 @@
         "frame_start":{"type":"integer","minimum":0,"maximum":2147483647},
         "frame_end":{"type":"integer","minimum":0,"maximum":2147483647},
         "fps":{"type":"integer","minimum":1,"maximum":240},
-        "expected_duration_seconds":{"type":"number","exclusiveMinimum":0,"maximum":10000}
+        "expected_duration_seconds":{"type":"number","exclusiveMinimum":0,"maximum":10000},
+        "evaluation":{"type":"object","required":["mode","changing_bones"],"properties":{"mode":{"const":"sampled_same_armature_constraints"},"changing_bones":{"type":"array","minItems":1,"maxItems":256,"uniqueItems":true,"items":{"$ref":"#/$defs/native_identifier"}}},"additionalProperties":false}
       }
     },
     "character":{

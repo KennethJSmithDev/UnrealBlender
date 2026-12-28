@@ -1,0 +1,1165 @@
+{
+  "classification": "Synthetic source-only sprint qualification; no private assets or identifying paths",
+  "baseline_sha": "7a1906e176a47f9eab48362a16146d96d34c7a65",
+  "source_identities": {
+    "blender_addon/blender_ue_bridge/__init__.py": "21af4a6904d5d26bc41df99d1ec3198a0c7af66dfb1de8a567c555f2104a2876",
+    "blender_addon/blender_ue_bridge/bake_channels.py": "fd0d2485a55678b3092c89911d5cf3c2bb3ef5ce55b246172def4f005d82bc1b",
+    "blender_addon/blender_ue_bridge/pbr_export.py": "dd0f14cd2934790a5da00c01bc02ab02664bf3032229370fcea98cb079716af5",
+    "blender_addon/blender_ue_bridge/character_transfer.py": "5686b90c36f324ea17b0792fb9884d8e5abb7e46bcb56c26bdf735cc0d32a920",
+    "blender_addon/blender_ue_bridge/preflight.py": "7cfe2c4a9ad52df366252af173341b80c8560490ab22da529abc33f9e04b2b0f",
+    "blender_addon/blender_ue_bridge/scene_export.py": "3bac1f56cc1d01daf3d5828f8ee7ed2a4a59e9c30c1f8c98f4575c7c4901fefa",
+    "blender_addon/blender_ue_bridge/bridge_scene.py": "2e5a3575707779195766c597771ce7235ab47b1449ad2f2d587f379ee1ffee56",
+    "manifest.schema.json": "6ecb40da9a5a59392eb887b59ab00a3a90f0f3eef585c8af3a83122427e42cdc",
+    "package_addons.py": "c41fc8ed4ba58a948d6d05753f47c9d0374f7d3efc0327ee8ab1c29934a36dd6",
+    "check_setup.py": "df958da4592deb64dde456223ca38ea01a29defa2f48c8060745dc30b6eafd7a",
+    "unreal_plugin/BlenderUEBridge/Content/Python/blender_ue_bridge.py": "a1893272aefbfdbddd013e63addf6d40a74fe13df1859a1fb237d865a8cbe21f",
+    "unreal_plugin/BlenderUEBridge/Content/Python/bridge_character.py": "8b48a576eaef9c29056aee455017dbf4cdbd3615d3564570fd1bfd495c306464",
+    "unreal_plugin/BlenderUEBridge/Content/Python/bridge_contract.py": "fcc1fceb9d2ca9563a07c9bc4799af0bb61bced949c0901967ae5342b86224d2",
+    "unreal_plugin/BlenderUEBridge/Content/Python/bridge_native.py": "cee162296cd362911de2f440539fc05c1a81d20e003094e0bd3d837352347ab7",
+    "agent_tools/__init__.py": "c185fb5fbcb99e0ec0b279ff65a31cb4eb8e7ceb3893ffd3cbc00dc628bb0e59",
+    "agent_tools/protocol.py": "2d6106f04af5db0cf9c29ec27ccb7f8237caade5cd56e5a371c045726d6d4c63",
+    "agent_tools/request.schema.json": "2618b73546ce6d7803700e1751310bf0f9c8a987304b0fa0e74b11dcdc29d2fe",
+    "agent_tools/blender_host.py": "d02760fb3ce88c5fa1bc561ec072d6b80b45049d6bdb414a9dd32a5d1811c479",
+    "agent_tools/unreal_host.py": "7b7d2ce779bc70d5c2104f2f445b72826db2b23133a23e6b4f4a764963c4841f"
+  },
+  "material_repeat": {
+    "passed": true,
+    "blender": "5.3.1",
+    "resolution": [
+      32,
+      32
+    ],
+    "tiled_uv_bounds": [
+      [
+        -1.25,
+        -0.5
+      ],
+      [
+        1.75,
+        2.5
+      ]
+    ],
+    "runs": 2,
+    "texels_per_run": 1024,
+    "seam_samples_per_run": 12,
+    "max_linear8_texel_error": 2,
+    "max_linear8_repeat_seam_error": 0.41308594978981716,
+    "png_sha256": "9d9cb4b4714566f032ca9fc36806abd5111bd03627e11f17f912545fc0882c34",
+    "repeat_identical_and_source_unchanged": true,
+    "rejections": {
+      "strict_no_bake": "RepeatScalarOracle: roughness: image Color to scalar is luminance, not R: use a verified grayscale map, Separate Color (R/G/B), or image Alpha",
+      "mixed_repeat_then_nonperiodic": "RepeatScalarOracle: roughness: baking requires all source UV0s in the [0,1] square"
+    },
+    "limits": "Actual native Blender bake pixels; analytic repeat sampling, not engine renderer or mip fidelity.",
+    "retained_bundle_manifest_sha256": "e14c9bb934c04a16031eb00fddc27c0dcef2cbdb2b167441172cd2350ae2a36c"
+  },
+  "material_groups": {
+    "passed": true,
+    "blender": "5.3.1",
+    "nested_group_depth": 2,
+    "pixels_per_run": 1024,
+    "runs": 2,
+    "max_srgb8_error": 1,
+    "png_sha256": "007f0d33d553eeec9e1696eea0cd34d81651ee6c4cb0083fc410805c1f453360",
+    "repeat_identical": true,
+    "source_and_group_links_preserved": true,
+    "negative_results": {
+      "strict_group_without_bake": "NestedStaticOracle: base_color: requires a direct Image Texture; bake the graph or supply a texture",
+      "unsupported_group_node": "NestedStaticOracle: base_color: unsupported procedural group node: TEX_WAVE",
+      "non_uv_group_input": "NestedStaticOracle: base_color: Mapping requires a direct UV0 coordinate link"
+    },
+    "limits": "Top-level Principled with static whitelisted nested groups; native Blender bake only. Group-wrapped BSDF, arbitrary shader nodes and repeat periodicity remain unqualified."
+  },
+  "character": {
+    "status": "passed",
+    "blender": "5.3.1",
+    "fbx_sha256": "5c601c41937316e48adab0ec17f385ffb6febec88ea73385f56d72813a7a71e7",
+    "manifest_sha256": "089702d22685b4713ccc508e71afbceed2fef405bee779cead0a034b60ba8214",
+    "source_bones": [
+      "Root",
+      "Upper",
+      "Fore",
+      "Target",
+      "CopyDriven"
+    ],
+    "changing_bones": [
+      "CopyDriven",
+      "Fore",
+      "Target",
+      "Upper"
+    ],
+    "source_vertices": 16,
+    "sampled_frames": 25,
+    "maximum_deformed_vertex_error_m": 5.077339719951397e-07,
+    "source_motion_change_m": 0.25640430931286523,
+    "morph_max_errors_m": {
+      "LiftTip": 4.770699320310986e-07,
+      "SpreadBranch": 4.768953623117584e-07
+    },
+    "imported_shape_action": "Key|Scene",
+    "source_time_and_identities_preserved": true,
+    "control_bone_kept": true,
+    "weight_sums_match": true,
+    "native_roundtrip_action_range": [
+      2.0,
+      26.0
+    ],
+    "negative_witnesses": {
+      "external_target": "Evaluated constraints require an explicit same-armature target bone",
+      "unbounded_chain": "Evaluated IK requires an explicit bounded chain"
+    },
+    "scope": "Blender native FBX evaluated pose and neutral morph round-trip only; not native UE pose parity",
+    "final_source_recheck": {
+      "passed": true,
+      "max_deformed_vertex_error_m": 5.077339719951397e-07,
+      "max_skin_weight_error": 0.0,
+      "bone_parent_graph_exact": true,
+      "morph_deltas_independently_verified": true,
+      "focused_tests": 27,
+      "scope": "actual Blender native FBX round-trip, not native UE deformation parity"
+    }
+  },
+  "scene_source_only": {
+    "fixture": "synthetic_shared_static_geometry",
+    "blender": "5.3.1",
+    "source_meshes": 1,
+    "source_objects": 3,
+    "scripts_disabled": true,
+    "inspector_route": {
+      "status": "direct",
+      "qualification": "source_only_target_scene_unqualified",
+      "authority": "none"
+    },
+    "source_hashes": {
+      "scene_export.py": "3bac1f56cc1d01daf3d5828f8ee7ed2a4a59e9c30c1f8c98f4575c7c4901fefa",
+      "bridge_scene.py": "2e5a3575707779195766c597771ce7235ab47b1449ad2f2d587f379ee1ffee56",
+      "preflight.py": "7cfe2c4a9ad52df366252af173341b80c8560490ab22da529abc33f9e04b2b0f"
+    },
+    "source_plan_sha256": "47e0e5388315505812c40f4b86d09bdd1d4f00666a5f9f6fdbe96e05280ae875",
+    "geometry_fingerprint": {
+      "scope": "source-static-core-v1",
+      "sha256": "daf418b73f7c84432108e8f16c777056c3aa4bbdcb10a615d7e0f77b3fda15de",
+      "untracked": [
+        "attribute:.select_edge",
+        "attribute:.select_poly",
+        "attribute:.select_vert"
+      ],
+      "vertices": 3,
+      "edges": 3,
+      "loops": 3,
+      "polygons": 1,
+      "uv_layers": 1
+    },
+    "fbx_bytes": 17116,
+    "manifest_bytes": 6007,
+    "shared_geometry_planned": 1,
+    "actor_order": [
+      "RootFixture",
+      "ChildA",
+      "ChildB"
+    ],
+    "transform_delta": [
+      "ChildB"
+    ],
+    "geometry_delta": [
+      "SharedFixture"
+    ],
+    "blender_readback": {
+      "objects": 3,
+      "shared_geometry_data_blocks": 1,
+      "hierarchy_match": true,
+      "max_matrix_abs_error": 2.880356078094337e-07,
+      "passed": true
+    },
+    "temporary_bundle_removed": true,
+    "target_unreal_scene_qualified": false
+  },
+  "preflight": {
+    "blender": "5.3.1",
+    "registered_via_full_addon": true,
+    "static_scene_source_gate": true,
+    "skeletal_action_morph_gate": true,
+    "disconnected_missing_texture_not_required": true,
+    "source_state_unchanged": true,
+    "json_export_no_overwrite": true,
+    "temporary_report_sha256": "ae34405769461971d4390ffa99059349eaaf6f0c74d7fc7a8a047a33df50d29c",
+    "mesh_export_admission": "strict_direct",
+    "counts": {
+      "selection": {
+        "inspected": 1,
+        "direct": 1,
+        "bake": 0,
+        "unsupported": 0,
+        "separate": 0,
+        "missing": 0,
+        "direct_percent": 100.0,
+        "bake_percent": 0.0
+      },
+      "geometry": {
+        "inspected": 1,
+        "direct": 1,
+        "bake": 0,
+        "unsupported": 0,
+        "separate": 0,
+        "missing": 0,
+        "direct_percent": 100.0,
+        "bake_percent": 0.0
+      },
+      "rig": {
+        "inspected": 1,
+        "direct": 1,
+        "bake": 0,
+        "unsupported": 0,
+        "separate": 0,
+        "missing": 0,
+        "direct_percent": 100.0,
+        "bake_percent": 0.0
+      },
+      "animation": {
+        "inspected": 1,
+        "direct": 1,
+        "bake": 0,
+        "unsupported": 0,
+        "separate": 0,
+        "missing": 0,
+        "direct_percent": 100.0,
+        "bake_percent": 0.0
+      },
+      "morph": {
+        "inspected": 1,
+        "direct": 1,
+        "bake": 0,
+        "unsupported": 0,
+        "separate": 0,
+        "missing": 0,
+        "direct_percent": 100.0,
+        "bake_percent": 0.0
+      },
+      "material": {
+        "inspected": 1,
+        "direct": 1,
+        "bake": 0,
+        "unsupported": 0,
+        "separate": 0,
+        "missing": 0,
+        "direct_percent": 100.0,
+        "bake_percent": 0.0
+      },
+      "texture": {
+        "inspected": 1,
+        "direct": 0,
+        "bake": 0,
+        "unsupported": 0,
+        "separate": 0,
+        "missing": 1,
+        "direct_percent": 0.0,
+        "bake_percent": 0.0
+      },
+      "groom": {
+        "inspected": 0,
+        "direct": 0,
+        "bake": 0,
+        "unsupported": 0,
+        "separate": 0,
+        "missing": 0,
+        "direct_percent": null,
+        "bake_percent": null
+      },
+      "other": {
+        "inspected": 0,
+        "direct": 0,
+        "bake": 0,
+        "unsupported": 0,
+        "separate": 0,
+        "missing": 0,
+        "direct_percent": null,
+        "bake_percent": null
+      },
+      "scene": {
+        "inspected": 0,
+        "direct": 0,
+        "bake": 0,
+        "unsupported": 0,
+        "separate": 0,
+        "missing": 0,
+        "direct_percent": null,
+        "bake_percent": null
+      }
+    },
+    "unregistered_via_full_addon": true
+  },
+  "offline_suite": {
+    "tests": 204,
+    "passed": 200,
+    "skipped": 4,
+    "failed": 0
+  },
+  "packages": {
+    "blender": {
+      "bytes": 39405,
+      "sha256": "b8cc1c2bd0381f4dbfa0a85e9a6c25152984d25ebee7c40d5d4bb59f98f7b666",
+      "members": 7
+    },
+    "unreal": {
+      "bytes": 35186,
+      "sha256": "54fab0850287a427cca0e6a3b14942c06e98c60d6ea3fe6f13e73ac579f5cfdb",
+      "members": 11
+    }
+  },
+  "source_stage_notes": {
+    "repeat_material_measured_before_nested_group_extension": true,
+    "group_blender_only": true,
+    "source_scene_not_UE_actor_reconstruction": true,
+    "native_installed_package_fresh_project_qualified": true,
+    "pristine_stock_engine_unqualified": true
+  },
+  "native_qualification": {
+    "engine": "5.9.0-61469031+++UE5+Release-5.9",
+    "engine_scope": {
+      "version": {
+        "MajorVersion": 5,
+        "MinorVersion": 9,
+        "PatchVersion": 0,
+        "Changelist": 61469031,
+        "CompatibleChangelist": 0,
+        "IsLicenseeVersion": 0,
+        "IsPromotedBuild": 1,
+        "BranchName": "++UE5+Release-5.9"
+      },
+      "installed_build_marker": true,
+      "wasm_overlay_present": true,
+      "pristine_stock_editor_qualified": false,
+      "note": "Installed promoted UE 5.9 release editor with workstation Wasm overlay. Independent pristine editor unavailable."
+    },
+    "plugin_source_revision": {
+      "base": "7a1906e176a47f9eab48362a16146d96d34c7a65",
+      "dirty_sprint_integrated": true,
+      "exact_file_hashes_verified_from_final_package": true
+    },
+    "cases": [
+      {
+        "case": "Baseline_Graph",
+        "state": "passed",
+        "mode": "baseline_material",
+        "scope": [],
+        "backend": "graph",
+        "backend_note": "Verified graph material path requested",
+        "digest": "e7cdf1dc4170a974451280d31c2838937f3474e4c1107b843a79d32952371972",
+        "imported_assets": 7,
+        "warnings": [],
+        "classes": {
+          "SkeletalMesh": 1,
+          "Skeleton": 1,
+          "Material": 2,
+          "Texture2D": 3
+        },
+        "geometry": [
+          {
+            "class": "SkeletalMesh",
+            "slots": [
+              "Jacket",
+              "Trim"
+            ],
+            "vertices": 8,
+            "sections": 2,
+            "bones": [
+              "BridgeRig",
+              "Root",
+              "Upper"
+            ]
+          }
+        ],
+        "materials": {
+          "Jacket": {
+            "class": "Material",
+            "shader_stats": {
+              "num_vertex_shader_instructions": 249,
+              "num_pixel_shader_instructions": 277,
+              "num_samplers": 6,
+              "compiler_errors": 0
+            },
+            "skeletal_usage": true
+          },
+          "Trim": {
+            "class": "Material",
+            "shader_stats": {
+              "num_vertex_shader_instructions": 458,
+              "num_pixel_shader_instructions": 1944,
+              "num_samplers": 7,
+              "compiler_errors": 0
+            },
+            "skeletal_usage": true
+          }
+        },
+        "textures": [
+          {
+            "asset": "/Game/SprintNative/Baseline_Graph/B_e7cdf1dc4170a9744512/Textures/T_textures_69f84a46f7b4cbb12e389dabec_f757467c10/69f84a46f7b4cbb12e389d_0ea65ad84eb36ec863a443.69f84a46f7b4cbb12e389d_0ea65ad84eb36ec863a443",
+            "source_relpath": "textures/69f84a46f7b4cbb12e389dabec1612ac0ef330971b0ea65ad84eb36ec863a443.png",
+            "size": [
+              4,
+              4
+            ],
+            "srgb": true,
+            "normal": false,
+            "flip_green": false,
+            "addressing": "wrap"
+          },
+          {
+            "asset": "/Game/SprintNative/Baseline_Graph/B_e7cdf1dc4170a9744512/Textures/T_textures_8cbafd96c50840b07f3da2890c_8ef8b2b324/8cbafd96c50840b07f3da2_7eb80d694210e1e5fe4e85.8cbafd96c50840b07f3da2_7eb80d694210e1e5fe4e85",
+            "source_relpath": "textures/8cbafd96c50840b07f3da2890c9ff070867423c7d77eb80d694210e1e5fe4e85.png",
+            "size": [
+              4,
+              4
+            ],
+            "srgb": false,
+            "normal": false,
+            "flip_green": false,
+            "addressing": "wrap"
+          },
+          {
+            "asset": "/Game/SprintNative/Baseline_Graph/B_e7cdf1dc4170a9744512/Textures/T_textures_1688c7f8d2c0abc1fcd55eadb1_16bcd60cf7/1688c7f8d2c0abc1fcd55e_fa243afd98fb8728025699.1688c7f8d2c0abc1fcd55e_fa243afd98fb8728025699",
+            "source_relpath": "textures/1688c7f8d2c0abc1fcd55eadb1f3a5ad2cae6e6c7ffa243afd98fb8728025699.png",
+            "size": [
+              4,
+              4
+            ],
+            "srgb": false,
+            "normal": true,
+            "flip_green": true,
+            "addressing": "wrap"
+          }
+        ],
+        "repeat": "byte-exact",
+        "packages": 7,
+        "package_bytes": 128817,
+        "seconds": 221.857
+      },
+      {
+        "case": "Baseline_NativeCompanion",
+        "state": "passed",
+        "mode": "baseline_material",
+        "scope": [],
+        "backend": "native_gltf",
+        "backend_note": "Normalized glTF companion using stock native material instances",
+        "digest": "e7cdf1dc4170a974451280d31c2838937f3474e4c1107b843a79d32952371972",
+        "imported_assets": 7,
+        "warnings": [],
+        "classes": {
+          "SkeletalMesh": 1,
+          "Skeleton": 1,
+          "MaterialInstanceConstant": 2,
+          "Texture2D": 3
+        },
+        "geometry": [
+          {
+            "class": "SkeletalMesh",
+            "slots": [
+              "Jacket",
+              "Trim"
+            ],
+            "vertices": 8,
+            "sections": 2,
+            "bones": [
+              "BridgeRig",
+              "Root",
+              "Upper"
+            ]
+          }
+        ],
+        "materials": {
+          "Jacket": {
+            "class": "MaterialInstanceConstant",
+            "shader_stats": {
+              "num_vertex_shader_instructions": 250,
+              "num_pixel_shader_instructions": 397,
+              "num_samplers": 4
+            },
+            "skeletal_usage": true
+          },
+          "Trim": {
+            "class": "MaterialInstanceConstant",
+            "shader_stats": {
+              "num_vertex_shader_instructions": 458,
+              "num_pixel_shader_instructions": 1260,
+              "num_samplers": 5
+            },
+            "skeletal_usage": true
+          }
+        },
+        "textures": [
+          {
+            "srgb": true,
+            "normal": false,
+            "flip_green": false,
+            "size": [
+              4,
+              4
+            ]
+          },
+          {
+            "srgb": false,
+            "normal": false,
+            "flip_green": false,
+            "size": [
+              4,
+              4
+            ]
+          },
+          {
+            "srgb": false,
+            "normal": true,
+            "flip_green": true,
+            "size": [
+              4,
+              4
+            ]
+          }
+        ],
+        "repeat": "byte-exact",
+        "packages": 7,
+        "package_bytes": 186948,
+        "seconds": 56.97
+      },
+      {
+        "case": "Baseline_Motion",
+        "state": "passed",
+        "mode": "baseline_motion",
+        "scope": [],
+        "backend": "graph",
+        "backend_note": "Verified graph material path requested",
+        "digest": "57ffd71cd988d8327936f99a2d63803a22ed6951bb4df7ddaa0134e8089fe209",
+        "imported_assets": 4,
+        "warnings": [],
+        "classes": {
+          "SkeletalMesh": 1,
+          "AnimSequence": 1,
+          "Skeleton": 1,
+          "Material": 1
+        },
+        "geometry": [
+          {
+            "class": "SkeletalMesh",
+            "slots": [
+              "MotionMat"
+            ],
+            "vertices": 6,
+            "sections": 1,
+            "bones": [
+              "MotionRig",
+              "Root",
+              "Upper"
+            ]
+          }
+        ],
+        "materials": {
+          "MotionMat": {
+            "class": "Material",
+            "shader_stats": {
+              "num_vertex_shader_instructions": 247,
+              "num_pixel_shader_instructions": 266,
+              "num_samplers": 3,
+              "compiler_errors": 0
+            },
+            "skeletal_usage": true
+          }
+        },
+        "textures": [],
+        "motion": {
+          "native_bone_count": 3,
+          "native_bones": [
+            "MotionRig",
+            "Root",
+            "Upper"
+          ],
+          "native_lod0_morphs": {
+            "RaiseTip": [
+              0
+            ]
+          },
+          "native_bone_parents": {
+            "MotionRig": "",
+            "Root": "MotionRig",
+            "Upper": "Root"
+          },
+          "duration_seconds": 1.0,
+          "sampled_frames": 24,
+          "sampled_keys": 25,
+          "tracks": [
+            "MotionRig",
+            "Root",
+            "Upper"
+          ],
+          "native_source_rotation_deltas": [
+            0.399999938090094,
+            0.2499999862734434
+          ]
+        },
+        "repeat": "byte-exact",
+        "packages": 4,
+        "package_bytes": 160682,
+        "seconds": 89.528
+      },
+      {
+        "case": "Evaluated_Character",
+        "state": "passed",
+        "mode": "evaluated_character",
+        "scope": [
+          "Actual Blender independent 25-frame evaluated/relative morph parity; native sampled changed tracks and LOD0 morph identity, not UE framewise vertex parity"
+        ],
+        "backend": "graph",
+        "backend_note": "Verified graph material path requested",
+        "digest": "c0d27dad2e65a30ce7f3f3f5fc9b65d80af7d1dda0a884d5727ecda563bb6f11",
+        "imported_assets": 4,
+        "warnings": [],
+        "classes": {
+          "SkeletalMesh": 1,
+          "AnimSequence": 1,
+          "Skeleton": 1,
+          "Material": 1
+        },
+        "geometry": [
+          {
+            "class": "SkeletalMesh",
+            "slots": [
+              "EvalMat"
+            ],
+            "vertices": 16,
+            "sections": 1,
+            "bones": [
+              "EvalRig",
+              "Root",
+              "Upper",
+              "Fore",
+              "Target",
+              "CopyDriven"
+            ]
+          }
+        ],
+        "materials": {
+          "EvalMat": {
+            "class": "Material",
+            "shader_stats": {
+              "num_vertex_shader_instructions": 247,
+              "num_pixel_shader_instructions": 266,
+              "num_samplers": 3,
+              "compiler_errors": 0
+            },
+            "skeletal_usage": true
+          }
+        },
+        "textures": [],
+        "motion": {
+          "native_bone_count": 6,
+          "native_bones": [
+            "EvalRig",
+            "Root",
+            "Upper",
+            "Fore",
+            "Target",
+            "CopyDriven"
+          ],
+          "native_lod0_morphs": {
+            "LiftTip": [
+              0
+            ],
+            "SpreadBranch": [
+              0
+            ]
+          },
+          "native_bone_parents": {
+            "EvalRig": "",
+            "Root": "EvalRig",
+            "Upper": "Root",
+            "Fore": "Upper",
+            "Target": "Root",
+            "CopyDriven": "Root"
+          },
+          "duration_seconds": 1.0,
+          "sampled_frames": 24,
+          "sampled_keys": 25,
+          "tracks": [
+            "EvalRig",
+            "Root",
+            "Upper",
+            "Fore",
+            "Target",
+            "CopyDriven"
+          ],
+          "native_changing_bone_samples": {
+            "CopyDriven": {
+              "max_rot_rad": 0.4549492121960775,
+              "max_translation_cm": 1.3328003774075455e-08,
+              "max_scale_delta": 0.0
+            },
+            "Fore": {
+              "max_rot_rad": 0.20377954771619056,
+              "max_translation_cm": 0.0,
+              "max_scale_delta": 0.0
+            },
+            "Target": {
+              "max_rot_rad": 0.4549492121960775,
+              "max_translation_cm": 0.23832751080819067,
+              "max_scale_delta": 0.0
+            },
+            "Upper": {
+              "max_rot_rad": 0.13756812397429521,
+              "max_translation_cm": 0.0,
+              "max_scale_delta": 0.0
+            }
+          },
+          "source_native_framewise_pose_parity": "not claimed by this sample-only readback"
+        },
+        "repeat": "byte-exact",
+        "packages": 4,
+        "package_bytes": 178920,
+        "seconds": 14.563
+      },
+      {
+        "case": "Periodic_Scalar",
+        "state": "passed",
+        "mode": "repeat_scalar",
+        "scope": [],
+        "backend": "graph",
+        "backend_note": "Verified graph material path requested",
+        "digest": "f65b0d4dc648e9fd3acb56eb38b8fd7eced38d5e3467ba8d28617ad0a28f344b",
+        "imported_assets": 3,
+        "warnings": [
+          "RepeatScalarOracle: roughness baked as a 32x32 UV0 texture snapshot; periodic scene-linear luminance with repeating sampler; procedural graph not transferred"
+        ],
+        "classes": {
+          "StaticMesh": 1,
+          "Material": 1,
+          "Texture2D": 1
+        },
+        "geometry": [
+          {
+            "class": "StaticMesh",
+            "slots": [
+              "RepeatScalarOracle"
+            ],
+            "triangles": 2
+          }
+        ],
+        "materials": {
+          "RepeatScalarOracle": {
+            "class": "Material",
+            "shader_stats": {
+              "num_vertex_shader_instructions": 140,
+              "num_pixel_shader_instructions": 268,
+              "num_samplers": 4,
+              "compiler_errors": 0
+            }
+          }
+        },
+        "textures": [
+          {
+            "asset": "/Game/SprintNative/Periodic_Scalar/B_f65b0d4dc648e9fd3acb/Textures/T_textures_9d9cb4b4714566f032ca9fc368_ae7513eec7/9d9cb4b4714566f032ca9_e11f17f912545fc0882c34.9d9cb4b4714566f032ca9_e11f17f912545fc0882c34",
+            "source_relpath": "textures/9d9cb4b4714566f032ca9fc36806abd5111bd03627e11f17f912545fc0882c34.png",
+            "size": [
+              32,
+              32
+            ],
+            "srgb": false,
+            "normal": false,
+            "flip_green": false,
+            "addressing": "wrap"
+          }
+        ],
+        "scalar_link": {
+          "property": "MP_ROUGHNESS",
+          "pin": "R",
+          "texture": "/Game/SprintNative/Periodic_Scalar/B_f65b0d4dc648e9fd3acb/Textures/T_textures_9d9cb4b4714566f032ca9fc368_ae7513eec7/9d9cb4b4714566f032ca9_e11f17f912545fc0882c34.9d9cb4b4714566f032ca9_e11f17f912545fc0882c34",
+          "sampler": "<MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR: 6>"
+        },
+        "repeat": "byte-exact",
+        "packages": 3,
+        "package_bytes": 91662,
+        "seconds": 10.472
+      },
+      {
+        "case": "Masked_Surface_Profile",
+        "state": "passed",
+        "mode": "masked_surface",
+        "scope": [
+          "Actual source mesh/alpha export; explicit surface_profiles API passed exact material name and target profile",
+          "This does not qualify automatic detection of Blender Alpha Clip/dithered materials"
+        ],
+        "backend": "graph",
+        "backend_note": "Native glTF preflight unsupported; graph path selected before mutation: MaskedCard: explicit surface profile requires verified graph path; native glTF profile semantics unqualified",
+        "digest": "dd4039e7fa74609ab937d20df07a04fddd704349ebd8ba90608ff00507acd07d",
+        "imported_assets": 3,
+        "warnings": [
+          "MaskedCard: explicit target surface profile; source renderer equivalence is not asserted"
+        ],
+        "classes": {
+          "StaticMesh": 1,
+          "Material": 1,
+          "Texture2D": 1
+        },
+        "geometry": [
+          {
+            "class": "StaticMesh",
+            "slots": [
+              "MaskedCard"
+            ],
+            "triangles": 2
+          }
+        ],
+        "materials": {
+          "MaskedCard": {
+            "class": "Material",
+            "shader_stats": {
+              "num_vertex_shader_instructions": 140,
+              "num_pixel_shader_instructions": 271,
+              "num_samplers": 3,
+              "compiler_errors": 0
+            }
+          }
+        },
+        "textures": [
+          {
+            "asset": "/Game/SprintNative/Masked_Surface_Profile/B_dd4039e7fa74609ab937/Textures/T_textures_9c2de7ddea2c5bd35b8f23faee_d4fb588ee5/9c2de7ddea2c5bd35b_fff09ae18b72f663f7.9c2de7ddea2c5bd35b_fff09ae18b72f663f7",
+            "source_relpath": "textures/9c2de7ddea2c5bd35b8f23faee1544caf7a09e51a47d13fff09ae18b72f663f7.png",
+            "size": [
+              4,
+              4
+            ],
+            "srgb": false,
+            "normal": false,
+            "flip_green": false,
+            "addressing": "wrap"
+          }
+        ],
+        "profile": {
+          "masked": true,
+          "two_sided": true,
+          "clip": 0.4000000059604645,
+          "mask_link": {
+            "property": "MP_OPACITY_MASK",
+            "pin": "A",
+            "texture": "/Game/SprintNative/Masked_Surface_Profile/B_dd4039e7fa74609ab937/Textures/T_textures_9c2de7ddea2c5bd35b8f23faee_d4fb588ee5/9c2de7ddea2c5bd35b_fff09ae18b72f663f7.9c2de7ddea2c5bd35b_fff09ae18b72f663f7",
+            "sampler": "<MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR: 6>"
+          }
+        },
+        "repeat": "byte-exact",
+        "packages": 3,
+        "package_bytes": 90983,
+        "seconds": 12.754
+      },
+      {
+        "case": "Visual_Chart",
+        "state": "passed",
+        "mode": "base_color_visual",
+        "scope": [
+          "Horizontal mirror-invariant chart; no orientation parity claim",
+          "Both views isolate base color; no illumination/BRDF parity claim"
+        ],
+        "backend": "graph",
+        "backend_note": "Verified graph material path requested",
+        "digest": "955d8b33da37def2c72dc08c7a66d4f5d145e0fb145f25a803d3e0de2f5152ca",
+        "imported_assets": 4,
+        "warnings": [],
+        "classes": {
+          "StaticMesh": 1,
+          "Material": 3
+        },
+        "geometry": [
+          {
+            "class": "StaticMesh",
+            "slots": [
+              "RedTop",
+              "GreenMiddle",
+              "BlueBottom"
+            ],
+            "triangles": 36
+          }
+        ],
+        "materials": {
+          "BlueBottom": {
+            "class": "Material",
+            "shader_stats": {
+              "num_vertex_shader_instructions": 136,
+              "num_pixel_shader_instructions": 266,
+              "num_samplers": 3,
+              "compiler_errors": 0
+            }
+          },
+          "GreenMiddle": {
+            "class": "Material",
+            "shader_stats": {
+              "num_vertex_shader_instructions": 136,
+              "num_pixel_shader_instructions": 266,
+              "num_samplers": 3,
+              "compiler_errors": 0
+            }
+          },
+          "RedTop": {
+            "class": "Material",
+            "shader_stats": {
+              "num_vertex_shader_instructions": 136,
+              "num_pixel_shader_instructions": 266,
+              "num_samplers": 3,
+              "compiler_errors": 0
+            }
+          }
+        },
+        "textures": [],
+        "repeat": "byte-exact",
+        "packages": 4,
+        "package_bytes": 93415,
+        "visual": {
+          "native_sha256": "40208f974b47cb8877d90f49fa7b5dfc66453d9d5720168a09d64665f75cb755",
+          "image_size": [
+            256,
+            256
+          ],
+          "camera_cm": [
+            0.0,
+            -400.0,
+            0.0
+          ],
+          "bounds_cm": [
+            150.0,
+            7.000030994415283,
+            190.0
+          ],
+          "center_cm": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "ortho_width_cm": 260.0,
+          "raw_native_foreground_pixels": 18534,
+          "background_linear": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "linear_patches": [
+            {
+              "material": "RedTop",
+              "native_linear": [
+                0.75390625,
+                0.080078125,
+                0.03564453125
+              ],
+              "expected_linear": [
+                0.75,
+                0.08,
+                0.035
+              ],
+              "max_error": 0.00390625
+            },
+            {
+              "material": "GreenMiddle",
+              "native_linear": [
+                0.045166015625,
+                0.6171875,
+                0.07421875
+              ],
+              "expected_linear": [
+                0.045,
+                0.62,
+                0.075
+              ],
+              "max_error": 0.0028124999999999956
+            },
+            {
+              "material": "BlueBottom",
+              "native_linear": [
+                0.03564453125,
+                0.08447265625,
+                0.69921875
+              ],
+              "expected_linear": [
+                0.035,
+                0.085,
+                0.7
+              ],
+              "max_error": 0.0007812499999999556
+            }
+          ],
+          "max_patch_linear_error": 0.00390625,
+          "native_readback_passed": true,
+          "scope": "Native deferred BaseColor capture; no lighting/BRDF/full visual parity."
+        },
+        "seconds": 11.115
+      }
+    ],
+    "visual_note": "Isolated base-color/silhouette diagnostic only; no full renderer lighting/visual parity.",
+    "clean_install": {
+      "descriptor_loaded": true,
+      "matched_member_hash_count": 11,
+      "package_sha256": "54fab0850287a427cca0e6a3b14942c06e98c60d6ea3fe6f13e73ac579f5cfdb",
+      "bridge_path_inside_clean_project": true,
+      "enabled_project_plugin": true,
+      "editor_only_dependencies_resolved": true,
+      "ui_menu_click": "not tested",
+      "pristine_stock_engine": false
+    },
+    "script_seconds": 417.293,
+    "engine_exit": 0,
+    "engine_log_summary": {
+      "errors": 0,
+      "warnings": 3,
+      "bounded_profile_and_bake_warnings": true
+    },
+    "visual_comparison": {
+      "passed": true,
+      "size": [
+        256,
+        256
+      ],
+      "source_sha256": "c4cef84c1330d223842adedfb39519fe166241d74104d31ecd1f620614d51798",
+      "native_sha256": "40208f974b47cb8877d90f49fa7b5dfc66453d9d5720168a09d64665f75cb755",
+      "source_foreground_pixels": 18627,
+      "native_foreground_pixels": 18534,
+      "iou": 0.9950072475438879,
+      "patches": [
+        {
+          "material": "RedTop",
+          "coordinate_xy": [
+            128,
+            62
+          ],
+          "source_rgb": [
+            224,
+            80,
+            52
+          ],
+          "native_rgb": [
+            225,
+            80,
+            53
+          ],
+          "analytic_rgb": [
+            225,
+            80,
+            53
+          ],
+          "source_error_max": 1,
+          "native_error_max": 0,
+          "comparison_error_max": 1,
+          "source_foreground_centercrop": 121,
+          "native_foreground_centercrop": 121,
+          "crop_pixels": 121
+        },
+        {
+          "material": "GreenMiddle",
+          "coordinate_xy": [
+            128,
+            120
+          ],
+          "source_rgb": [
+            60,
+            207,
+            77
+          ],
+          "native_rgb": [
+            60,
+            206,
+            77
+          ],
+          "analytic_rgb": [
+            60,
+            206,
+            77
+          ],
+          "source_error_max": 1,
+          "native_error_max": 0,
+          "comparison_error_max": 1,
+          "source_foreground_centercrop": 121,
+          "native_foreground_centercrop": 121,
+          "crop_pixels": 121
+        },
+        {
+          "material": "BlueBottom",
+          "coordinate_xy": [
+            128,
+            191
+          ],
+          "source_rgb": [
+            52,
+            82,
+            218
+          ],
+          "native_rgb": [
+            53,
+            82,
+            218
+          ],
+          "analytic_rgb": [
+            53,
+            82,
+            218
+          ],
+          "source_error_max": 1,
+          "native_error_max": 0,
+          "comparison_error_max": 1,
+          "source_foreground_centercrop": 121,
+          "native_foreground_centercrop": 121,
+          "crop_pixels": 121
+        }
+      ],
+      "limits": {
+        "min_iou": 0.95,
+        "source_rgb8_error": 5,
+        "native_rgb8_error": 10,
+        "comparison_rgb8_error": 10
+      },
+      "scope": "Fixed orthographic projection, no translation/rescale/rotation/registration; horizontal mirror invariant; base color and silhouette only, not full PBR (lighting, skin, reflections, or shading parity)."
+    },
+    "scratch_accounting": {
+      "project": {
+        "files": 73,
+        "bytes": 2833249
+      },
+      "content": {
+        "files": 32,
+        "bytes": 931427
+      },
+      "saved": {
+        "files": 13,
+        "bytes": 59647
+      },
+      "derived_data_cache": {
+        "files": 5,
+        "bytes": 1627828
+      },
+      "intermediate": {
+        "files": 5,
+        "bytes": 18555
+      },
+      "source_fixture": {
+        "files": 9,
+        "bytes": 263795
+      },
+      "global_ddc_growth": "not measured (no pre-run baseline); no global cache deleted"
+    },
+    "total_native_packages": 32,
+    "total_native_package_bytes": 931427,
+    "qualification_passed": true
+  },
+  "agent_wrapper": {
+    "scope": "actual Blender synthetic source-side agent wrapper, native Unreal host not executed",
+    "blender": "5.3.1",
+    "inspector_admission": "strict_direct",
+    "export_state": "exported",
+    "mesh_type": "static",
+    "materials": 1,
+    "payload_files": 1,
+    "temporary_bundle_bytes": 15748,
+    "manifest_sha256": "94d460d84c0f147647c74aff49e75019b89c4f2c0de9c58ccab2511b40f7bcb9",
+    "bundle_digest": "ab28ad704fcdaeb1268b4e02017ecc57683e08845aff0b8b4c02fe5e3a70f510",
+    "selected_unchanged": true,
+    "result_path_free": true,
+    "temporary_bundle_removed": true,
+    "source_sha256": {
+      "protocol.py": "2d6106f04af5db0cf9c29ec27ccb7f8237caade5cd56e5a371c045726d6d4c63",
+      "blender_host.py": "d02760fb3ce88c5fa1bc561ec072d6b80b45049d6bdb414a9dd32a5d1811c479",
+      "unreal_host.py": "7b7d2ce779bc70d5c2104f2f445b72826db2b23133a23e6b4f4a764963c4841f",
+      "request.schema.json": "2618b73546ce6d7803700e1751310bf0f9c8a987304b0fa0e74b11dcdc29d2fe"
+    },
+    "unreal_host_wrapper_mock_tests_only": true
+  }
+}

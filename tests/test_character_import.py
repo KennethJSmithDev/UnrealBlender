@@ -152,6 +152,16 @@ class NativeCharacterReadbackTests(unittest.TestCase):
         self.spec=char_spec();self.spec["morph_targets"]=[]
         self.morph_info=[]
         self.assertEqual(self.check()["morph_targets"],{})
+    def test_evaluated_motion_requires_each_changing_track(self):
+        self.spec["animation"]["evaluation"]={
+            "mode":"sampled_same_armature_constraints","changing_bones":["Upper"]}
+        actual=self.check()["animation"]["evaluation"]
+        self.assertTrue(actual["changing_tracks_present"])
+        self.assertEqual(actual["source"],self.spec["animation"]["evaluation"])
+        self.tracks=["Root"]
+        with self.assertRaisesRegex(RuntimeError,"changing evaluated bone track"):self.check()
+        self.spec["animation"]["evaluation"]["changing_bones"]=["Unknown"]
+        with self.assertRaisesRegex(RuntimeError,"Invalid evaluated"):self.check()
 
 
 class NativeCharacterFlagsTests(unittest.TestCase):

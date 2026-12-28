@@ -106,6 +106,78 @@ class CharacterSourceTests(unittest.TestCase):
                 setattr(obj,field,old)
         f.bones.append(N(name="upper"))
         with self.assertRaises(ValueError):f.character()
+    def test_multiple_neutral_basis_relative_morphs_are_declared(self):
+        f=self.f
+        f.keys.key_blocks.append(N(name="SpreadTip",data=list(range(6)),relative_key=f.basis,
+                                    mute=False,value=0.,vertex_group=""))
+        self.assertEqual(f.character()["morph_targets"],["RaiseTip","SpreadTip"])
+    def test_bounded_constraint_dependency_graph_rejects_external_and_cycles(self):
+        root=N(name="Root",parent=None,constraints=[])
+        arm=N(name="Upper",parent=root,constraints=[])
+        fore=N(name="Fore",parent=arm,constraints=[])
+        target=N(name="Target",parent=root,constraints=[])
+        rig=N(pose=N(bones=[root,arm,fore,target]))
+        # Blender RNA objects compare by stable identity; mock rig equality is
+        # also safe here because every admitted target is the same object.
+        c=N(type="IK",target=rig,subtarget="Target",chain_count=2,pole_target=None,
+            mute=False,is_valid=True,influence=1.,space_object=None)
+        fore.constraints=[c]
+        motion._constraint_dependencies(rig)
+        for field,bad,match in [
+            ("target",N(name="External"),"same-armature"),
+            ("subtarget","Fore","Cyclic"),
+            ("chain_count",0,"explicit bounded"),
+            ("chain_count",4,"exceeds source"),
+            ("pole_target",N(name="ExternalPole"),"same-armature"),
+            ("mute",True,"invalid"),
+            ("is_valid",False,"invalid"),
+            ("owner_space","CUSTOM","invalid"),
+            ("type","SHRINKWRAP","Unsupported")]:
+            with self.subTest(field=field,bad=bad):
+                existed=hasattr(c,field);old=getattr(c,field,None)
+                setattr(c,field,bad)
+                with self.assertRaisesRegex(ValueError,match):motion._constraint_dependencies(rig)
+                if existed:setattr(c,field,old)
+                else:delattr(c,field)
+        c.type="COPY_ROTATION";c.subtarget="Target"
+        motion._constraint_dependencies(rig)
+    def test_evaluated_branch_declares_only_sampled_changing_bones(self):
+        f=self.f
+        f.rig.pose.bones=[N(name="Root",constraints=[N(type="COPY_ROTATION")])]
+        with patch.object(motion,"_constraint_dependencies") as dependencies, patch.object(motion,"_evaluated_mesh_domain") as domain, patch.object(motion,"_sample_evaluated_motion",return_value=["Upper"]) as sample:
+            rec=f.character()
+            self.assertEqual(rec["animation"]["evaluation"],
+                {"mode":"sampled_same_armature_constraints","changing_bones":["Upper"]})
+            dependencies.assert_called_once_with(f.rig)
+            domain.assert_called_once_with(f.mesh,f.rig)
+            sample.assert_called_once_with(f.scene,f.mesh,f.rig,1,25)
+            with self.assertRaisesRegex(ValueError,"Constraint sampling required"):
+                motion.character_record(f.scene,[f.mesh],[f.rig],True,True,sample_constraints=False)
+            self.assertEqual(sample.call_count,1)
+            f.action.frame_range=(1.,602.)
+            with self.assertRaisesRegex(ValueError,"bounded"):f.character()
+    def test_evaluated_skin_guards_linear_weights_and_modifier_domain(self):
+        root=N(name="Root",use_deform=True,bbone_segments=1)
+        control=N(name="Target",use_deform=False,bbone_segments=1)
+        rig=N(data=N(bones=[root,control],pose_position="POSE",animation_data=None))
+        skin=N(type="ARMATURE",object=rig,show_viewport=True,show_render=True,
+               use_vertex_groups=True,use_bone_envelopes=False,
+               use_deform_preserve_volume=False,use_multi_modifier=False,vertex_group="")
+        v=N(groups=[N(group=0,weight=1.)])
+        shape=N(name="LiftTip",value=0.)
+        mesh=N(parent=rig,modifiers=[skin],vertex_groups=[N(index=0,name="Root"),N(index=1,name="Target")],
+               data=N(animation_data=None,vertices=[v],shape_keys=N(key_blocks=[N(name="Basis"),shape])))
+        motion._evaluated_mesh_domain(mesh,rig)
+        for obj,field,bad in [
+            (skin,"use_deform_preserve_volume",True),(skin,"use_bone_envelopes",True),
+            (skin,"show_render",False),(skin,"vertex_group","Masked"),
+            (root,"bbone_segments",2),(rig.data,"pose_position","REST"),
+            (v.groups[0],"weight",.8),(v.groups[0],"weight",float("nan")),
+            (v.groups[0],"group",1),(shape,"value",.2),(mesh,"parent",N(name="External"))]:
+            with self.subTest(field=field,bad=bad):
+                old=getattr(obj,field);setattr(obj,field,bad)
+                with self.assertRaises(ValueError):motion._evaluated_mesh_domain(mesh,rig)
+                setattr(obj,field,old)
     def test_scene_metadata_source_space_parent_matrix_and_units(self):
         f=self.f;s=motion.scene_record(f.scene,[f.mesh,f.rig,N(type="LIGHT",name="Ignored")])
         self.assertEqual(s["unit_system"],"METRIC");self.assertEqual(s["scale_length"],.01)

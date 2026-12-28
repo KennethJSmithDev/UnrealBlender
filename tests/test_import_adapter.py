@@ -68,10 +68,10 @@ class AdapterTests(unittest.TestCase):
         self.tools=Tools();self.lib=Lib();self.mel=MEL()
         self.u=N(EditorAssetLibrary=self.lib,MaterialEditingLibrary=self.mel,Material=Material,MaterialFactoryNew=object,
             MaterialExpressionConstant=Constant,MaterialExpressionConstant3Vector=Vector,MaterialExpressionTextureSample=Sample,
-            MaterialExpressionMultiply=Multiply,MaterialProperty=N(**{s:s for s in ['MP_BASE_COLOR','MP_OPACITY','MP_NORMAL','MP_EMISSIVE_COLOR','MP_ROUGHNESS','MP_METALLIC','MP_SPECULAR']}),
+            MaterialExpressionMultiply=Multiply,MaterialProperty=N(**{s:s for s in ['MP_BASE_COLOR','MP_OPACITY','MP_OPACITY_MASK','MP_NORMAL','MP_EMISSIVE_COLOR','MP_ROUGHNESS','MP_METALLIC','MP_SPECULAR']}),
             MaterialSamplerType=N(SAMPLERTYPE_COLOR="color",SAMPLERTYPE_LINEAR_COLOR="linear",SAMPLERTYPE_NORMAL="normal"),
             Texture2D=Texture,TextureAddress=N(TA_WRAP="wrap",TA_CLAMP="clamp"),TextureCompressionSettings=N(TC_NORMALMAP="normalmap",TC_DEFAULT="default",TC_MASKS="masks"),
-            BlendMode=N(BLEND_TRANSLUCENT="translucent"),
+            BlendMode=N(BLEND_TRANSLUCENT="translucent",BLEND_MASKED="masked",BLEND_OPAQUE="opaque"),
             TranslucencyLightingMode=N(TLM_SURFACE_PER_PIXEL_LIGHTING="surface"),LinearColor=lambda *c:tuple(c),
             StaticMesh=StaticMesh,SkeletalMesh=SkeletalMesh,
             MaterialUsage=N(MATUSAGE_SKELETAL_MESH="skeletal"))
@@ -142,6 +142,23 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(tex.props["srgb"],role=="color")
             if role=="normal":
                 self.assertTrue(tex.props["flip_green_channel"]);self.assertEqual(tex.props["compression_settings"],"normalmap")
+
+    def test_explicit_masked_two_sided_graph_readback(self):
+        r=material();r["opacity"]=.75
+        r["surface_profile"]={"blend_mode":"masked","two_sided":True,"opacity_mask_clip":.4}
+        r["textures"]={"opacity":{"path":"textures/a.png","channel":"a","color_space":"Linear"}}
+        with patch.object(bridge,"_native_import",side_effect=self.native):
+            m=bridge._build_material(self.u,self.tools,self.root,r,{"textures/a.png":Path("a.png")},{})
+        self.assertEqual(m.props["blend_mode"],"masked")
+        self.assertTrue(m.props["two_sided"])
+        self.assertAlmostEqual(m.props["opacity_mask_clip_value"],.4)
+        self.assertIsInstance(self.mel.properties["MP_OPACITY_MASK"][0],Multiply)
+        self.assertNotIn("MP_OPACITY",self.mel.properties)
+        self.assertNotIn("translucency_lighting_mode",m.props)
+        bridge._verify_surface_profile(self.u,m,r["surface_profile"])
+        m.props["two_sided"]=False
+        with self.assertRaisesRegex(RuntimeError,"two-sided"):
+            bridge._verify_surface_profile(self.u,m,r["surface_profile"])
 
     def test_addressing_separates_texture_cache_and_preserves_native_settings(self):
         r=material();r.update(base_color=[1]*4,roughness=1.,metallic=1.)

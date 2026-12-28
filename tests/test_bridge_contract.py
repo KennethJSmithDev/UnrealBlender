@@ -94,6 +94,43 @@ class BundleFixture(unittest.TestCase):
         self.assertEqual(out["roughness"]["channel"],"g")
         self.assertEqual(out["normal"]["color_space"],"Linear")
 
+    def test_surface_profile_semantics(self):
+        self.tex("opacity",chan="a",space="Linear")
+        rec=self.doc["materials"][0]
+        rec["surface_profile"]={"blend_mode":"masked","two_sided":True,"opacity_mask_clip":.4}
+        self.assertEqual(self.check()["manifest"]["materials"][0]["surface_profile"],rec["surface_profile"])
+        for bad in (
+            {"blend_mode":"opaque","two_sided":True},
+            {"blend_mode":"masked","two_sided":True},
+            {"blend_mode":"masked","two_sided":True,"opacity_mask_clip":0},
+            {"blend_mode":"masked","two_sided":1,"opacity_mask_clip":.4},
+            {"blend_mode":"translucent","two_sided":False,"opacity_mask_clip":.3},
+            {"blend_mode":"unknown","two_sided":True},
+        ):
+            with self.subTest(bad=bad):
+                rec["surface_profile"]=bad
+                self.assert_invalid()
+        rec["surface_profile"]={"blend_mode":"translucent","two_sided":False}
+        self.check()
+        del rec["textures"]["opacity"]
+        self.assert_invalid()
+
+    def test_evaluated_animation_extension_is_bounded(self):
+        d=self.doc
+        d["mesh_type"]="skeletal"
+        d["character"]={"armature":"Rig","mesh":"Hero","bones":["Root","Child"],"morph_targets":[],
+            "animation":{"source_action":"Clip","frame_start":0,"frame_end":24,"fps":24,"expected_duration_seconds":1,
+                         "evaluation":{"mode":"sampled_same_armature_constraints","changing_bones":["Child"]}}}
+        self.check()
+        d["character"]["animation"]["evaluation"]["changing_bones"]=["Other"]
+        self.assert_invalid()
+        d["character"]["animation"]["evaluation"]["changing_bones"]=["Root","root"]
+        self.assert_invalid()
+        d["character"]["animation"]["evaluation"]["changing_bones"]=["Root"]
+        d["character"]["animation"]["frame_end"]=624
+        d["character"]["animation"]["expected_duration_seconds"]=26
+        self.assert_invalid()
+
     def test_missing_inputs(self):
         for key in ("schema_version","fbx","mesh_type","materials","warnings"):
             with self.subTest(key=key):
@@ -277,7 +314,7 @@ class SchemaSyncTests(unittest.TestCase):
                               ("animation",{"source_action","frame_start","frame_end","fps","expected_duration_seconds"}),
                               ("scene",{"unit_system","scale_length","fps","objects"}),
                               ("scene_object",{"name","type","parent","matrix_world"})):
-            self.assertEqual(set(defs[record]["properties"]),wanted)
+            self.assertEqual(set(defs[record]["properties"]),wanted | ({"evaluation"} if record=="animation" else set()))
             self.assertEqual(set(defs[record]["required"]),wanted)
             self.assertIs(defs[record]["additionalProperties"],False)
         self.assertEqual(schema["allOf"][0]["if"]["required"],["character"])

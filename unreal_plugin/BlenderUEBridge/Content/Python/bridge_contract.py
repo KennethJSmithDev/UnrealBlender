@@ -58,7 +58,7 @@ def validate_character(spec,mesh_type):
     _require(all(re.fullmatch(r"[A-Za-z0-9_]+",x) for x in spec["bones"]+spec["morph_targets"]),"Bone/morph names must be FBX-safe for exact native readback")
     clip=spec["animation"]
     if clip is not None:
-        _require(isinstance(clip,dict) and set(clip)=={"source_action","frame_start","frame_end","fps","expected_duration_seconds"},"Invalid animation metadata")
+        _require(isinstance(clip,dict) and set(clip) in ({"source_action","frame_start","frame_end","fps","expected_duration_seconds"}, {"source_action","frame_start","frame_end","fps","expected_duration_seconds","evaluation"}),"Invalid animation metadata")
         _require(_label(clip["source_action"]),"Invalid animation source action name")
         a,b=clip["frame_start"],clip["frame_end"]
         _require(type(a)==int and type(b)==int and 0<=a<b<=2147483647 and b-a+1<=10000,"Invalid animation frame range")
@@ -66,6 +66,12 @@ def validate_character(spec,mesh_type):
         duration=clip["expected_duration_seconds"]
         _require(_number(fps,240) and fps>=1 and math.isclose(fps,round(fps),rel_tol=0,abs_tol=1e-6) and _number(duration,10000) and duration>0,"Invalid animation rate/duration")
         _require(math.isclose(duration,(b-a)/fps,rel_tol=1e-6,abs_tol=1e-7),"Animation duration does not match frame range and FPS")
+        if "evaluation" in clip:
+            ev=clip["evaluation"]
+            _require(isinstance(ev,dict) and set(ev)=={"mode","changing_bones"} and ev["mode"]=="sampled_same_armature_constraints","Invalid evaluated animation metadata")
+            changing=ev["changing_bones"]
+            _require(_labels(changing,False) and len(changing)<=256 and len(spec["bones"])<=256 and set(changing)<=set(spec["bones"]) and b-a+1<=601,"Invalid evaluated changing-bone identity or sampling bound")
+
     return spec
 
 def validate_scene(spec,character=None):
@@ -104,6 +110,23 @@ def _inside(root, rel):
     _require(0 < path.stat().st_size <= MAX_FILE, "Empty or oversized file: " + rel)
     return path
 
+def validate_surface_profile(record):
+    """Validate explicit semantic target policy before any native asset creation."""
+    if "surface_profile" not in record:
+        return None
+    profile=record["surface_profile"]
+    _require(isinstance(profile,dict),"Surface profile must be an object")
+    mode=profile.get("blend_mode")
+    fields={"blend_mode","two_sided"} | ({"opacity_mask_clip"} if mode=="masked" else set())
+    _require(mode in ("opaque","masked","translucent") and set(profile)==fields and type(profile.get("two_sided")) is bool,"Invalid explicit surface profile")
+    alpha="opacity" in record["textures"] or record["opacity"]<1
+    _require(not ((mode=="opaque" and alpha) or (mode in ("masked","translucent") and not alpha)),"Surface profile conflicts with admitted alpha input")
+    if mode=="masked":
+        cutoff=profile["opacity_mask_clip"]
+        _require(_number(cutoff,1) and 0<cutoff<1,"Mask cutoff must be finite and strictly between 0 and 1")
+    return profile
+
+
 def prepare_bundle(manifest_path):
     p = Path(manifest_path).expanduser().resolve()
     _require(p.is_file() and 0 < p.stat().st_size <= MAX_MANIFEST, "Missing, empty or oversized manifest")
@@ -139,6 +162,7 @@ def prepare_bundle(manifest_path):
             dielectric_specular_to_ue(m["dielectric_specular"])
         t = m.get("textures")
         _require(isinstance(t,dict) and set(t) <= CHANNELS, "Invalid texture roles")
+        validate_surface_profile(m)
         for role, d in t.items():
             _require(isinstance(d,dict) and d.get("channel") in ("r","g","b","a","rgb") and d.get("color_space") in ("sRGB","Linear"), "Invalid texture descriptor: " + role)
             _require(d.get("addressing","wrap") in ("wrap","clamp"), "Invalid texture addressing: " + role)

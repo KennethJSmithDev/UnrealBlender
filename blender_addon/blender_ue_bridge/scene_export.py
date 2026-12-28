@@ -5,6 +5,7 @@ Interchange must establish actor/geometry creation and coordinate conversion.
 This module does not claim scene reconstruction or change export_bundle.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -14,6 +15,7 @@ import tempfile
 from . import _write_image, _prove_grayscale
 from .character_transfer import _animation_present, _names, scene_fps
 from .pbr_export import analyse_material
+from .bridge_scene import FINGERPRINT_SCOPE, plan_scene
 
 
 MAX_OBJECTS = 512
@@ -152,7 +154,101 @@ def scene_preflight(scene, selected_objects):
                       "objects": records}, "materials": materials, "uv_owners": uv_owners}
 
 
-def export_scene_bundle(context, output_dir):
+# A bounded source fingerprint is not a full native FBX identity or target readback.
+MAX_FINGERPRINT_ELEMENTS = 2_000_000
+
+
+def _file_sha256(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def mesh_fingerprint(data):
+    """Stream the explicit static source geometry fields without editing Blender.
+
+    Geometry is hashed once per source mesh data block. Non-fingerprinted
+    attributes are flagged rather than silently claiming complete equivalence.
+    """
+    h = hashlib.sha256()
+    def put(value):
+        h.update(json.dumps(value, ensure_ascii=False, allow_nan=False,
+                            separators=(",", ":")).encode("utf-8"))
+        h.update(b"\n")
+    def floats(value):
+        row = [float(x) for x in value]
+        if any(not math.isfinite(x) for x in row):
+            raise ValueError("Nonfinite mesh field in source fingerprint")
+        return row
+    uvs = data.uv_layers
+    total = len(data.vertices) + len(data.edges) + len(data.loops) + len(data.polygons)
+    total += sum(len(uv.data) for uv in uvs)
+    normals = getattr(data, "corner_normals", ())
+    total += len(normals)
+    if total > MAX_FINGERPRINT_ELEMENTS:
+        raise ValueError("Source geometry fingerprint exceeds bounded observation budget")
+    put([FINGERPRINT_SCOPE, len(data.vertices), len(data.edges), len(data.loops), len(data.polygons)])
+    for v in data.vertices:
+        put(floats(v.co))
+    for e in data.edges:
+        put([*[int(i) for i in e.vertices], bool(getattr(e, "use_edge_sharp", False)),
+             bool(getattr(e, "use_seam", False))])
+    for loop in data.loops:
+        put([int(loop.vertex_index), int(loop.edge_index)])
+    for poly in data.polygons:
+        put([int(poly.loop_start), int(poly.loop_total),
+             int(poly.material_index), bool(poly.use_smooth)])
+    put(["corner_normals", len(normals)])
+    untracked = set()
+    if len(normals) != len(data.loops):
+        untracked.add("corner_normals_unavailable")
+    for n in normals:
+        put(floats(n.vector))
+    put(["uv_layers", len(uvs)])
+    for uv in uvs:
+        put([uv.name, bool(uv.active_render), len(uv.data)])
+        for row in uv.data:
+            put(floats(row.uv))
+    # Named attributes not represented above are deliberately not evidence of
+    # equality. This includes color/crease/bevel/custom attributes. Selection
+    # attributes also conservatively block an unchanged-geometry inference.
+    covered = {"position", "material_index", "sharp_face", "sharp_edge",
+               ".edge_verts", ".corner_vert", ".corner_edge"} | {uv.name for uv in uvs}
+    for attr in getattr(data, "attributes", ()):
+        if attr.name not in covered:
+            untracked.add("attribute:" + attr.name)
+    put(sorted(untracked))
+    return {"scope": FINGERPRINT_SCOPE, "sha256": h.hexdigest(), "untracked": sorted(untracked),
+            "vertices": len(data.vertices), "edges": len(data.edges), "loops": len(data.loops),
+            "polygons": len(data.polygons), "uv_layers": len(uvs)}
+
+
+def scene_geometry_fingerprints(selected_objects):
+    """One fingerprint per already-preflighted shared source mesh data block."""
+    observed, owners = {}, {}
+    budget = 0
+    for obj in selected_objects:
+        if obj.type != "MESH":
+            continue
+        name = obj.data.name
+        if name in owners:
+            if owners[name] != _id(obj.data):
+                raise ValueError("Ambiguous source geometry name")
+            continue
+        owners[name] = _id(obj.data)
+        data = obj.data
+        budget += (len(data.vertices) + len(data.edges) + len(data.loops) + len(data.polygons)
+                   + sum(len(uv.data) for uv in data.uv_layers)
+                   + len(getattr(data, "corner_normals", ())))
+        if budget > MAX_FINGERPRINT_ELEMENTS:
+            raise ValueError("Source scene fingerprint exceeds aggregate observation budget")
+        observed[name] = mesh_fingerprint(data)
+    return observed
+
+
+def export_scene_bundle(context, output_dir, *, include_source_plan=False):
     """Write a fresh static scene bundle; all source objects/settings unchanged.
 
     Native FBX scene transfer, not target actor reconstruction. This first gate
@@ -167,6 +263,7 @@ def export_scene_bundle(context, output_dir):
     if os.path.lexists(output) or not output.parent.is_dir():
         raise ValueError("Choose a new scene bundle directory under an existing parent")
     planned = scene_preflight(context.scene, context.selected_objects)
+    fingerprints = scene_geometry_fingerprints(context.selected_objects) if include_source_plan else None
     with tempfile.TemporaryDirectory(prefix=".blender-ue-scene-", dir=output.parent) as scratch:
         staging = Path(scratch) / "bundle"
         staging.mkdir()
@@ -207,6 +304,9 @@ def export_scene_bundle(context, output_dir):
             raise RuntimeError("Native Blender FBX scene export did not create a file")
         manifest = {"kind": "scene_bundle", "schema_version": 1, "fbx": fbx.name,
                     "materials": materials, "warnings": warnings, "scene": planned["scene"]}
+        if include_source_plan:
+            manifest["source_plan"] = plan_scene(
+                manifest, fingerprints, _file_sha256(fbx))
         (staging / "manifest.json").write_text(
             json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
         if os.path.lexists(output):
