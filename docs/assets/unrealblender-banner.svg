@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="146" viewBox="0 0 960 146" role="img" aria-labelledby="title desc">
-<title id="title">UnrealBlender</title><desc id="desc">A bridge from Blender material authoring to native Unreal assets.</desc>
+<title id="title">UnrealBlender</title><desc id="desc">An artist-facing, agent-operable interoperability tool for Blender and Unreal Engine.</desc>
 <defs>
   <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111722"/><stop offset="1" stop-color="#202d40"/></linearGradient>
   <linearGradient id="bridge" x1="0" x2="1"><stop stop-color="#fb923c"/><stop offset=".5" stop-color="#f3d18e"/><stop offset="1" stop-color="#70cff4"/></linearGradient>
@@ -10,8 +10,8 @@
 <path d="M42 111H918" stroke="#526779" stroke-opacity=".35"/>
 <rect x="35" y="28" width="6" height="63" rx="3" fill="url(#bridge)"/>
 <text x="56" y="56" fill="#f4f7fb" font-size="34" font-weight="700" font-family="Segoe UI,Arial,sans-serif">Unreal<tspan fill="#fb923c">Blender</tspan></text>
-<text x="58" y="82" fill="#b8c8d8" font-size="15" font-family="Segoe UI,Arial,sans-serif">Author in Blender. Import native materials into Unreal.</text>
-<text x="58" y="130" fill="#91a8bc" font-size="11" letter-spacing="1.7" font-family="Consolas,monospace">NATIVE FBX  /  PORTABLE PBR  /  OPEN SOURCE</text>
+<text x="58" y="82" fill="#b8c8d8" font-size="15" font-family="Segoe UI,Arial,sans-serif">An artist-facing, agent-operable interoperability tool.</text>
+<text x="58" y="130" fill="#91a8bc" font-size="11" letter-spacing="1.7" font-family="Consolas,monospace">NATIVE FBX  /  VERIFIED HANDOFF  /  OPEN SOURCE</text>
 <g transform="translate(660 33)" fill="none">
   <rect x="0" y="9" width="66" height="58" rx="8" stroke="#fb923c" stroke-width="1.5" fill="#fb923c" fill-opacity=".07"/>
   <path d="M17 28h33M17 38h25M17 48h29" stroke="#fb923c" stroke-width="3" stroke-linecap="round"/>

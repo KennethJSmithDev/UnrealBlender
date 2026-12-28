@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/unrealblender-banner.svg" alt="UnrealBlender — author in Blender, import native materials into Unreal" width="960">
+  <img src="docs/assets/unrealblender-banner.svg" alt="UnrealBlender — an artist-facing, agent-operable interoperability tool" width="960">
 </p>
 
 <p align="center">
@@ -8,6 +8,8 @@
   <a href="docs/QUICKSTART.md"><img src="docs/assets/badge-blender.svg" alt="Blender FBX"></a>
   <a href="docs/QUICKSTART.md"><img src="docs/assets/badge-unreal.svg" alt="Unreal assets"></a>
 </p>
+
+**One bridge, two ways to work.** Artists inspect and transfer assets from Blender to Unreal; agents can use the same admission rules, structured requests and verified handoff identities. Supported content becomes editable native Unreal assets rather than an opaque conversion result.
 
 ## 🚀 Quick Install
 
@@ -27,9 +29,9 @@ Optional: run `python check_setup.py --package-dir dist` to verify package ident
 Select your mesh and its armature in Blender. In the 3D View sidebar, use **Unreal Bridge → Inspect Unreal Bridge Selection** before exporting. Then **File → Export → Unreal Material Bundle**. In Unreal, use **Tools → Import Blender Material Bundle** (Windows), or the Python entry point in the [Quickstart](docs/QUICKSTART.md).
 
 > [!IMPORTANT]
-> Development preview: tested with Blender 5.3.1 and the installed UE5.9 editor. Synthetic native material, skeletal usage, bounded active bone animation and relative morph fixtures passed readback. Source scene metadata is informational; complete native scene reconstruction, pristine stock installation, broad character/animation support and production shader visual fidelity remain unqualified. Test in a disposable project before using production assets.
+> Development preview: 200 offline tests passed (4 environment skips), and seven native import cases passed in a fresh project using Blender 5.3.1 and the installed UE5.9 editor. Supported material, skeletal animation, evaluated constraints and relative morph fixtures passed native readback. Source scene metadata is informational; complete native scene reconstruction, pristine stock installation, broad character/animation support and production shader visual fidelity remain unqualified. Test in a disposable project before using production assets.
 
-## ✨ What it does
+## ✨ One interoperability workflow
 
 - Inspects actual selection and material admission, with per-domain counts, blockers and a JSON report.
 - Transfers geometry, rigging and named material slots through native FBX.
@@ -39,14 +41,17 @@ Select your mesh and its armature in Blender. In the 3D View sidebar, use **Unre
 - Opt-in single-mesh, single-armature animation and neutral relative morph transfer, including bounded evaluated same-armature constraints; records source scene metadata without importing actors or levels.
 - Includes an optional USD/MaterialX graph diagnostic and normalization helper; not a general shader translator or visual-equivalence guarantee.
 - Refuses unsupported graphs explicitly instead of silently approximating them.
-- Optional source-only [agent workflow](docs/AGENT-WORKFLOW.md) exposes structured inspection/export/import requests and exact bundle hashes through authorized host Python.
 
 ```mermaid
 flowchart LR
-    A["Blender source"] --> B["FBX + material metadata + textures"]
-    B --> C["Native Unreal import"]
-    C --> D["Editable assets + verified slots"]
+    A["Artist: Blender inspector"] --> B["Shared admission + export"]
+    E["Agent: structured request"] --> B
+    B --> C["Verified bundle: FBX, metadata, textures"]
+    C --> D["Native Unreal import"]
+    D --> F["Editable assets + verified receipts"]
 ```
+
+**For agents:** See the [agent workflow](docs/AGENT-WORKFLOW.md) for local inspect, export, validate and import operations. The Blender host wrapper has an actual native test; Unreal wrapper dispatch is mock-tested and live MCP binding is not yet qualified. No server or cloud dependency is required.
 
 ## 📚 Learn more
 
