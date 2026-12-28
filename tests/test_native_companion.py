@@ -144,6 +144,11 @@ class NativeCompanionPlanTests(unittest.TestCase):
         # A glTF emissive factor outside its allowed range must never be clipped.
         self.reject()
 
+    def test_optional_dielectric_specular_native_extension_is_unqualified(self):
+        self.plan()
+        self.row["dielectric_specular"]={"ior":1.45,"level":.37}
+        self.reject()
+
     def test_two_material_names_remain_distinct_deterministically(self):
         self.doc["materials"]=[material("A & B"),material("A / B")]
         p=self.plan()
@@ -187,6 +192,20 @@ class NativeCompanionPlanTests(unittest.TestCase):
         self.assertFalse(mat.props["reuse_existing_materials"])
         self.assertFalse(opts.props["replace_existing"])
         self.assertEqual(opts.props["override_pipelines"],[generic.path,special.path])
+        # Engine plugin assets may not yet appear in registry. Direct load must
+        # resolve the exact stock MaterialInterface, never a fabricated parent.
+        u.EditorAssetLibrary.does_asset_exist=lambda _:False
+        u.MaterialInterface=UObject
+        lookups=[]
+        def load_object(owner,path):
+            lookups.append((owner,path));return UObject(path)
+        u.load_object=load_object
+        self.assertEqual(native.setup_interchange(u,plan),actual)
+        self.assertEqual(lookups,[(None,known_parent)])
+        u.load_object=lambda _,path:UObject("/Game/User/Fake.Fake")
+        with self.assertRaises(native.UnsupportedCompanion):native.setup_interchange(u,plan)
+        u.load_object=lambda _,path:None
+        with self.assertRaises(native.UnsupportedCompanion):native.setup_interchange(u,plan)
         u.SystemLibrary.get_console_variable_bool_value=lambda _:True
         with self.assertRaises(native.UnsupportedCompanion):native.setup_interchange(u,plan)
 

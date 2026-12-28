@@ -111,6 +111,8 @@ def _build_material(u,tools,out,record,files,texture_cache):
       ("roughness","MP_ROUGHNESS", record["roughness"]),
       ("emissive","MP_EMISSIVE_COLOR",[v*record["emissive_strength"] for v in record["emissive_color"]]),
     ]
+    if "dielectric_specular" in record:
+        specs.append(("dielectric_specular","MP_SPECULAR",contract.dielectric_specular_to_ue(record["dielectric_specular"])))
     if translucent: specs.append(("opacity","MP_OPACITY",opacity))
     if "normal" in t: specs.append(("normal","MP_NORMAL",None))
     for row,(role,property_name,factor) in enumerate(specs):

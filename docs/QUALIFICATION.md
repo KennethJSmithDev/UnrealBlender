@@ -31,3 +31,19 @@ The additional `native_gltf` backend uses the existing Unreal Interchange materi
 | Bounded procedural bake and graph fallback | Blender export opted in to a 32x32 UV0 snapshot. UE reported native preflight fallback before import began; `graph` produced four assets with two clamped textures, correct color/linear metadata, and two recorded bake warnings. Import script elapsed 3.42 s. | A finite texture snapshot is not continuous procedural equivalence. No arbitrary group, advanced material, geometry-dependent or animation proof; no visual A/B. |
 
 The preceding offline qualification run completed **80 tests passed, one Windows symlink-privilege skip**. This count does not establish the results of later source changes; refresh all tests against the exact release candidate. The first-UV bake mode is limited to a static supported node subset, selected channel roles, 32/64/128/256-pixel output and a maximum of 16 channels per bundle. Use [Quickstart](QUICKSTART.md) for the two opt-in APIs and the [release checklist](RELEASE-CHECKLIST.md) for fresh-stock and rendered comparison gates.
+
+### Development scale checks
+
+- 4K scalar-texture admission was accelerated without accepting non-gray color data. Blender 5.3.1 verified an encoded grayscale PNG in 0.0004s; bulk decoded grayscale/equal RGB in ~1.21s, and correctly rejected an unequal RGB final pixel. Source image bytes are staged and format-checked; unknown formats use a bounded native pixel buffer.
+- Optional `dielectric_specular` preserves constant untinted Principled IOR 1.45 or 1.5 and Specular IOR Level 0..1. The Unreal graph backend maps the normal-incidence dielectric F0 to its Specular input using UE's 0.08 factor. This is a bounded normal-incidence equivalence, not arbitrary BRDF or IOR/transmission fidelity. The native glTF path explicitly selects graph fallback before mutation for this optional property while extension rendering semantics are unqualified.
+- Latest offline suite: 94 total, 93 pass, one Windows symlink privilege skip. Production-model visual and stock compatibility remain separate.
+
+### Private production-scale character test
+
+A rights-controlled third-party character was used for engineering qualification only; no model or texture files are part of this repository. The original body contained 49,289 Blender vertices, 96,035 triangles, a 65-bone deform armature and seven material slots. One absent source roughness image was restored transparently from the same asset's archived glTF derivative; it was not represented as the original texture.
+
+- Strict Blender export: 7/7 body materials, 25 texture payloads, 3.547s, no bridge warnings, original source unmodified.
+- Real installed UE5.9 graph backend: 34 saved native assets (1 SkeletalMesh, 1 Skeleton, 7 UE Materials, 25 textures), 270,266,158 bytes, script import 43.121s, repeat `already_imported`. The native rig has 65 bones, seven sections and 65,661 LOD0 render vertices; original control-point identity and triangle equality are not inferred from split render vertices.
+- Seven source material identities and all supported parameter values were verified, including untinted dielectric specular factors, normal-map green convention, sRGB/linear, opacity and emissive strength. Native FBX space-to-underscore name aliases are admitted only when uniquely deterministic; global alias collisions fail before binding.
+- Unreal reported zero engine errors, zero material compiler errors, **one FBX bind-pose matrix warning**; pose/deformation fidelity and visual comparison remain unqualified. Only the skinned body was imported; rigid accessories were excluded. No claim that specialized hair/skin/eye or arbitrary shaders are supported.
+- Latest offline suite: 99 tests; 98 pass, 1 Windows privilege skip. This is a development result, not a clean-stock or public-release certification.

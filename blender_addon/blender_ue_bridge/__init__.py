@@ -18,17 +18,58 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import struct
 import tempfile
+import zlib
 
 from .pbr_export import UnsupportedGraph, analyse_material
 
 
-def _prove_grayscale(image):
-    """Exact grayscale predicate on Blender's decoded pixels; no sampling.
+_MAX_GRAY_BYTES = 256 * 1024 * 1024  # One decoded 4096x4096 RGBA float32.
 
-    Chunking bounds temporary Python memory even for large RGBA maps. If the
-    image cannot be inspected the safe path is an explicit component link.
+
+def _png_grayscale_source(image, encoded_path):
+    """Prove grayscale type on the exact *staged* PNG payload, not its suffix.
+
+    PNG color types 0/4 encode one grayscale sample (+ optional alpha).
+    The IHDR identity, CRC, dimensions and legal bit depth are checked. This
+    is a representation proof, not a replacement for the target's PNG decoder.
+    Only clean linear file images with ordinary alpha interpretation qualify.
     """
+    if (encoded_path is None or getattr(image, "source", None) != "FILE"
+            or getattr(image, "is_dirty", True)
+            or getattr(image, "alpha_mode", None) not in ("STRAIGHT", "NONE")
+            or getattr(getattr(image, "colorspace_settings", None), "name", None)
+                 not in ("Non-Color", "Raw", "Utility - Raw", "Linear", "Linear Rec.709")):
+        return False
+    try:
+        with Path(encoded_path).open("rb") as f:
+            header = f.read(33)
+        if (len(header) != 33 or header[:8] != b"\x89PNG\r\n\x1a\n"
+                or header[8:16] != b"\0\0\0\x0dIHDR"
+                or zlib.crc32(header[12:29]) & 0xffffffff != struct.unpack(">I", header[29:33])[0]):
+            return False
+        w, h, depth, mode, compression, filtering, interlace = struct.unpack(">IIBBBBB", header[16:29])
+        permitted_depths = {0: (1, 2, 4, 8, 16), 4: (8, 16)}
+        return (w > 0 and h > 0 and (w, h) == tuple(image.size)
+                and depth in permitted_depths.get(mode, ())
+                and compression == 0 and filtering == 0 and interlace in (0, 1))
+    except (OSError, ValueError, TypeError, AttributeError, struct.error):
+        return False
+
+
+def _prove_grayscale(image, encoded_path=None):
+    """Exact grayscale proof: encoded grayscale PNG or all decoded RGB equal.
+
+    Blender's pixels[start:end] may repeatedly materialize a large native
+    buffer, making even bounded slices expensive. Use one native foreach_get
+    into a bounded stdlib float32 buffer then compare its cheap chunks.
+    If proof is unavailable the safe path remains explicit channel separation.
+    """
+    if getattr(image, "is_dirty", False):
+        return False
+    if _png_grayscale_source(image, encoded_path):
+        return True
     pixels = getattr(image, "pixels", None)
     if pixels is None:
         return False
@@ -43,6 +84,17 @@ def _prove_grayscale(image):
             return True
         if channels not in (3, 4):
             return False
+        if n * 4 > _MAX_GRAY_BYTES:
+            return False
+        # Blender's decoded pixel collection exposes a native bulk reader;
+        # tests/ordinary Python sequences already support cheap direct slices.
+        if callable(getattr(pixels, "foreach_get", None)):
+            from array import array
+            pixels_buffer = array("f", [0.0]) * n
+            if pixels_buffer.itemsize != 4:
+                return False
+            pixels.foreach_get(pixels_buffer)
+            pixels = pixels_buffer
         stride = channels * 32768
         for start in range(0, n, stride):
             values = pixels[start:min(start + stride, n)]
@@ -50,7 +102,7 @@ def _prove_grayscale(image):
             if red != values[1::channels] or red != values[2::channels]:
                 return False
         return True
-    except (AttributeError, TypeError, ValueError, OverflowError, RuntimeError):
+    except (AttributeError, TypeError, ValueError, OverflowError, RuntimeError, MemoryError):
         return False
 
 
@@ -178,7 +230,10 @@ def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_
         def grayscale_proof(image):
             key = image.as_pointer()
             if key not in gray_cache:
-                gray_cache[key] = _prove_grayscale(image)
+                # Compare the exact retained bytes, avoiding a source/path
+                # mismatch if the underlying file changes during export.
+                path = staging / save_image(image)
+                gray_cache[key] = _prove_grayscale(image, path)
             return gray_cache[key]
 
         materials = []
@@ -202,6 +257,15 @@ def export_bundle(context, output_dir, strict=True, bake_procedural=False, bake_
                                             bake_texture=bake_texture if baker else None)
             materials.append(entry)
             bundle_warnings.extend(notes)
+        # A grayscale candidate can be staged before its proof fails, and a
+        # non-strict material or opt-in bake may then choose another texture.
+        # Keep only referenced payloads in this newly created temporary tree.
+        referenced = {desc["path"] for mat in materials for desc in mat["textures"].values()}
+        texture_dir = staging / "textures"
+        if texture_dir.is_dir():
+            for candidate in texture_dir.iterdir():
+                if candidate.is_file() and candidate.relative_to(staging).as_posix() not in referenced:
+                    candidate.unlink()
         fbx = staging / "scene.fbx"
         result = bpy.ops.export_scene.fbx(
             filepath=str(fbx), use_selection=True, object_types={"MESH", "ARMATURE"},

@@ -26,6 +26,24 @@ def _unique(items):
 def _number(value, upper=None):
     return type(value) in (int, float) and math.isfinite(value) and 0 <= value and (upper is None or value <= upper)
 
+def dielectric_specular_to_ue(spec):
+    """Map validated white-tint dielectric normal-incidence reflection to UE Specular.
+
+    Only a constant Principled IOR Level at the bounded 1.45/1.5 IOR is admitted;
+    this does not assert full Fresnel-curve or rendered shader parity.
+    The expression is F0 / .08, where F0=((ior-1)/(ior+1))^2 * 2*level.
+    """
+    _require(isinstance(spec,dict) and set(spec)=={"ior","level"},
+             "Expected constant dielectric_specular ior and level")
+    ior,level=spec["ior"],spec["level"]
+    _require(_number(ior) and any(math.isclose(ior,x,abs_tol=1e-6,rel_tol=0) for x in (1.45,1.5)),
+             "Unsupported dielectric IOR (only 1.45 or 1.5)")
+    _require(_number(level,1),"Invalid dielectric specular level")
+    # Equivalent algebra avoids floating-point overflow of the exact 1.5/1.0 boundary.
+    ue=(((ior-1)/(ior+1))/0.2)**2 * level
+    _require(_number(ue,1),"Dielectric specular reflection exceeds UE Specular range")
+    return ue
+
 def _inside(root, rel):
     _require(isinstance(rel, str) and rel and len(rel) < 1024, "Invalid bundle path")
     _require(not PureWindowsPath(rel).drive and not PureWindowsPath(rel).root and not PurePosixPath(rel).is_absolute(), "Expected a relative bundle path")
@@ -64,6 +82,8 @@ def prepare_bundle(manifest_path):
             _require(isinstance(v,list) and len(v)==n and all(_number(x,lim) for x in v), "Invalid " + k)
         for k, lim in (("metallic",1),("roughness",1),("opacity",1),("emissive_strength",None)):
             _require(_number(m.get(k),lim), "Invalid " + k)
+        if "dielectric_specular" in m:
+            dielectric_specular_to_ue(m["dielectric_specular"])
         t = m.get("textures")
         _require(isinstance(t,dict) and set(t) <= CHANNELS, "Invalid texture roles")
         for role, d in t.items():
@@ -77,6 +97,7 @@ def prepare_bundle(manifest_path):
             path = _inside(root, rel)
             _require(path.suffix.lower() in IMAGE_EXT, "Unsupported texture format: " + rel)
             files[rel] = path
+    _slot_aliases([m["name"] for m in mats])
     _require(sum(x.stat().st_size for x in files.values()) <= MAX_TOTAL, "Bundle exceeds preflight byte limit")
     h = hashlib.sha256()
     h.update(b"blender-ue-bridge-import-v1.0\0")
@@ -89,16 +110,42 @@ def prepare_bundle(manifest_path):
         h.update(b"\0"+rel.encode("utf-8")+b"\0"+inner.digest())
     return {"manifest":data,"root":root,"files":files,"digest":h.hexdigest()}
 
+def _slot_aliases(material_names):
+    """Only the ASCII-space to underscore FBX/UE sanitizer observed in native import.
+    A source name that collides with another source's alias is ambiguous even if an
+    exact slot is later available. Casefold is for collision rejection only.
+    """
+    aliases={}
+    folded={}
+    for name in material_names:
+        alias=name.replace(" ","_")
+        key=alias.casefold()
+        _require(key not in folded or folded[key]==name,
+                 "Ambiguous material names after native space sanitizer: %r / %r" % (folded.get(key),name))
+        folded[key]=name
+        aliases[alias]=name
+    return aliases
+
 def match_slots(material_names, slots):
-    names = set(material_names)
-    result = []
-    for imported_name, slot_name in slots:
-        # ImportedMaterialSlotName retains the original FBX name on engines that expose it.
-        # Prefer it, but do not silently accept a conflict between two valid bindings.
-        candidates = {str(x) for x in (imported_name, slot_name) if x and str(x) != "None" and str(x) in names}
-        _require(len(candidates)==1, "Unmatched or ambiguous material slot: %r / %r" % (imported_name,slot_name))
+    names=set(material_names)
+    aliases=_slot_aliases(names)
+    result=[]
+    for imported_name,slot_name in slots:
+        # Exact names take precedence for each identifier. The only accepted
+        # alias is the collision-checked ASCII-space to underscore transformation;
+        # no case fold, punctuation stripping, numeric suffix, or order guessing.
+        candidates=set()
+        for value in (imported_name,slot_name):
+            if not value or str(value)=="None":
+                continue
+            raw=str(value)
+            if raw in names:
+                candidates.add(raw)
+            elif raw in aliases:
+                candidates.add(aliases[raw])
+        _require(len(candidates)==1,"Unmatched or ambiguous material slot: %r / %r" % (imported_name,slot_name))
         result.append(next(iter(candidates)))
-    _require(bool(result), "Mesh has no material slots")
+    _require(bool(result),"Mesh has no material slots")
     return result
 
 def destination_path(root,digest):

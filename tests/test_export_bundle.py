@@ -70,6 +70,31 @@ class BundleExportTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.export()
         self.assertEqual(self.calls,[])
         self.assertFalse((self.root/"hero.uebridge").exists())
+    def test_failed_gray_candidate_is_not_published_and_reused_source_retained(self):
+        # Scalar Color->R proof stages exact source bytes first. When that proof
+        # fails, a non-strict export must not retain an orphan copy.
+        tex,out=image("Non-Color")
+        payload=rgba_png((10,20,30,255))
+        tex.image.packed_file=N(data=payload)
+        tex.image.is_dirty=False;tex.image.as_pointer=lambda:77
+        tex.image.size=(1,1);tex.image.pixels=[.1,.2,.3,1.]
+        self.principled.inputs["Roughness"]=s(link=(tex,out))
+        first=self.export(strict=False)
+        self.assertNotIn("roughness",first["materials"][0]["textures"])
+        self.assertTrue(first["warnings"])
+        base=self.root/"hero.uebridge"
+        self.assertEqual(list((base/"textures").iterdir()),[])
+        # If another role independently needs the same color image, it must
+        # survive pruning despite the scalar proof not succeeding.
+        self.principled.inputs["Base Color"]=s(link=(tex,out))
+        with patch.dict(sys.modules,{"bpy":self.bpy}):
+            second=addon.export_bundle(self.context,self.root/"second.uebridge",strict=False)
+        desc=second["materials"][0]["textures"]
+        self.assertEqual(set(desc),{"base_color"})
+        asset=self.root/"second.uebridge"/desc["base_color"]["path"]
+        self.assertEqual(asset.read_bytes(),payload)
+        self.assertEqual(list(asset.parent.iterdir()),[asset])
+        self.assertEqual(tex.image.packed_file.data,payload)
     def test_existing_artist_bundle_untouched(self):
         target=self.root/"hero.uebridge";target.mkdir();(target/"artist-note.txt").write_bytes(b"original")
         with self.assertRaises(FileExistsError):self.export()

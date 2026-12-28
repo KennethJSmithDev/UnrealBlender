@@ -1,0 +1,30 @@
+{
+  "classification": "Private rights-controlled production-scale body engineering test; no character data included",
+  "engine": "5.9.0-61469031+++UE5+Release-5.9",
+  "blender": "5.3.1",
+  "export_seconds": 3.547,
+  "native_import_seconds": 43.121,
+  "source_control_vertices": 49289,
+  "source_triangles": 96035,
+  "source_deform_bones": 65,
+  "native_bones": 65,
+  "native_lod0_render_vertices": 65661,
+  "material_slots": 7,
+  "textures": 25,
+  "saved_assets": 34,
+  "saved_bytes": 270266158,
+  "bridge_warnings": 0,
+  "engine_errors": 0,
+  "engine_warnings": 1,
+  "native_material_compiler_errors": 0,
+  "repeat": "already_imported",
+  "warning": "FBX bind-pose matrix discrepancy; pose fidelity not qualified",
+  "scope": "skinned body only; no rigid props, pristine stock, or visual parity",
+  "runtime_sha256": {
+    "blender_ue_bridge.py": "48ddb6d6c119ec1b5fbae574bbf48cb4b7cd42e34a173a250184e3846afb8382",
+    "bridge_contract.py": "806f5f4dc8a64c5e8a35affc698a227cd7db0009fe6b3c8d8711cea1d840bb40",
+    "bridge_menu.py": "d3c507c17fcb0e9fb7061b40a6c7e0763da5b0f87fc6efb0a79b3560ea71cb51",
+    "bridge_native.py": "55b4de311f3790ead30db77951439d5370a8b885c8a79589bf543c8b37763521",
+    "init_unreal.py": "83d34558add7e0d3b7c941c23653225ec7bcdecaee1a88abff8cb4d69b15b246"
+  }
+}

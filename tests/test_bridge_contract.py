@@ -163,6 +163,29 @@ class BundleFixture(unittest.TestCase):
             with self.subTest(field=field,bad=bad):
                 d=copy.deepcopy(self.doc);d["materials"][0][field]=bad;self.assert_invalid(d)
 
+    def test_optional_dielectric_specular_preserves_exact_formula_and_identity(self):
+        before=self.check()
+        self.assertNotIn("dielectric_specular",before["manifest"]["materials"][0])
+        for ior in (1.45,1.5):
+            for level in (0.,.25,.5,1.):
+                with self.subTest(ior=ior,level=level):
+                    desc={"ior":ior,"level":level}
+                    self.doc["materials"][0]["dielectric_specular"]=desc
+                    after=self.check()
+                    self.assertEqual(after["manifest"]["materials"][0]["dielectric_specular"],desc)
+                    self.assertNotEqual(before["digest"],after["digest"])
+                    expected=((ior-1)/(ior+1))**2*2*level/.08
+                    self.assertAlmostEqual(contract.dielectric_specular_to_ue(desc),expected,places=10)
+    def test_dielectric_specular_invalid_values_fail_preflight(self):
+        for bad in (None,{},{"ior":1.45},{"level":.5},
+                    {"ior":1.33,"level":.5},{"ior":1.6,"level":.5},
+                    {"ior":"1.45","level":.5},{"ior":True,"level":.5},
+                    {"ior":float("nan"),"level":.5},{"ior":1.45,"level":float("inf")},
+                    {"ior":1.45,"level":-.01},{"ior":1.5,"level":1.01},
+                    {"ior":1.5,"level":True},{"ior":1.5000001,"level":1.0},{"ior":1.45,"level":.5,"tint":[1.,0.,0.]}):
+            with self.subTest(bad=bad):
+                self.doc["materials"][0]["dielectric_specular"]=bad
+                self.assert_invalid()
     def test_color_shapes_and_material_set(self):
         for value in ([],[0,1,0],[-.1,1,1,1],[1,1,1,2],[None,1,1,1]):
             with self.subTest(value=value):
@@ -171,6 +194,11 @@ class BundleFixture(unittest.TestCase):
             with self.subTest(mats=mats):
                 d=copy.deepcopy(self.doc);d["materials"]=mats;self.assert_invalid(d)
 
+    def test_source_alias_collisions_are_rejected_before_native_import(self):
+        for names in (["Gear 2","Gear_2"],["Gear 2","gear_2"],["Gear  2","Gear__2"]):
+            with self.subTest(names=names):
+                d=copy.deepcopy(self.doc);d["materials"]=[material(n) for n in names]
+                self.assert_invalid(d)
     def test_directory_link_cannot_escape_bundle(self):
         link=self.bundle/"linked-assets"
         try: link.symlink_to(self.base,target_is_directory=True)
@@ -187,6 +215,33 @@ class SlotMatchingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             contract.match_slots(["Skin","Jacket"],[("Missing","Unrelated"),("Skin","Skin")])
 
+    def test_unique_observed_spaces_to_underscores_alias_is_directional(self):
+        names=["Gear 2","Body","Skin Layer 1"]
+        slots=[("Gear_2","Gear_2"),("Body","Slot3"),("","Skin_Layer_1")]
+        self.assertEqual(contract.match_slots(names,slots),["Gear 2","Body","Skin Layer 1"])
+        self.assertEqual(contract.match_slots(["Gear 2"],[("Gear 2","Gear_2")]),["Gear 2"])
+        self.assertEqual(contract.match_slots(["Gear 2"],[("Gear_2","Gear 2")]),["Gear 2"])
+        self.assertEqual(contract.match_slots(["Gear  2"],[("Gear__2","")]),["Gear  2"])
+        with self.assertRaises(ValueError):
+            contract.match_slots(["Gear_2"],[("Gear 2","")])
+    def test_source_name_alias_collisions_never_choose_exact_underscore(self):
+        for names in (["Gear 2","Gear_2"],["Gear_2","Gear 2"],["Gear 2","gear_2"]):
+            with self.subTest(names=names),self.assertRaises(ValueError):
+                contract.match_slots(names,[("Gear_2","Gear_2")])
+        with self.assertRaises(ValueError):
+            contract.match_slots(["Outer  Shell","Outer__Shell","Body"],[("Outer__Shell","")])
+        with self.assertRaises(ValueError):
+            contract.match_slots(["Gear 2","Gear_2"],[("Gear 2","Other")])
+    def test_both_slot_fields_must_not_disagree_on_original_binding(self):
+        for slots in ([("Gear_2","Skin")],[("Skin","Gear_2")],[("Gear 2","Skin")]):
+            with self.subTest(slots=slots),self.assertRaises(ValueError):
+                contract.match_slots(["Gear 2","Skin"],slots)
+        with self.assertRaises(ValueError):
+            contract.match_slots(["Gear 2","Outer Shell"],[("Gear_2","Outer_Shell")])
+    def test_alias_never_guesses_case_punctuation_or_spacing(self):
+        for alias in ("gear_2","GEAR_2","Gear-2","Gear.2","Gear2","Gear__2"," Gear_2","Gear_2 "):
+            with self.subTest(alias=alias),self.assertRaises(ValueError):
+                contract.match_slots(["Gear 2"],[(alias,"Unrelated")])
     def test_completely_blank_slots_rejected(self):
         with self.assertRaises(ValueError): contract.match_slots(["Skin"],[("","")])
 

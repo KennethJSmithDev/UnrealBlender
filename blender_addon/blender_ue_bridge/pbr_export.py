@@ -244,12 +244,37 @@ def analyse_material(material, uv_layers, save_image, strict=True, grayscale_pro
                     "Anisotropic IOR Level", "Thin Film Thickness", "Diffuse Roughness"):
             if not constant_default(shader.inputs.get(key), lambda v: abs(float(v)) <= 1e-6):
                 report(key + " is not transferred")
-        for key, defaults in (("Specular IOR Level", (0.5,)), ("IOR", (1.45, 1.5))):
-            if not constant_default(shader.inputs.get(key), lambda v: min(abs(float(v) - d) for d in defaults) <= 1.e-5):
-                report(key + " is not transferred")
-        tint = shader.inputs.get("Specular Tint")
-        if not constant_default(tint, lambda v: all(abs(c - 1.0) <= 1.e-5 for c in v[:3])):
-            report("non-white Specular Tint is not transferred")
+        # Stock Unreal's Default Lit dielectric Specular maps 0..1 to
+        # normal-incidence reflectance F0=0..0.08. Blender's white-tint
+        # single-lobe dielectric uses F0=((ior-1)/(ior+1))^2 * (2*level).
+        # This bounded field preserves the native constant, not linked,
+        # tinted, multi-lobe or arbitrary-IOR shader behavior.
+        try:
+            def unlinked(key, default):
+                socket = shader.inputs.get(key)
+                if socket is None:
+                    return default
+                if socket.is_linked:
+                    raise UnsupportedGraph("linked " + key + " is not transferred")
+                return socket.default_value
+
+            raw_ior = _finite(unlinked("IOR", 1.5))
+            ior = next((x for x in (1.45, 1.5) if abs(raw_ior - x) <= 1e-6), None)
+            if ior is None:
+                raise UnsupportedGraph("IOR must be 1.45 or 1.5 for bounded dielectric specular")
+            level = _finite(unlinked("Specular IOR Level", 0.5), high=1.0)
+            tint = unlinked("Specular Tint", (1., 1., 1., 1.))
+            if len(tint) < 3 or any(not math.isfinite(c) or abs(c - 1.0) > 1e-5 for c in tint[:3]):
+                raise UnsupportedGraph("non-white Specular Tint is not transferred")
+            # Algebraically F0/.08; evaluating the exact discrete factors
+            # avoids a floating-point overshoot at the legal 1.5/1 endpoint.
+            mapped = level if ior == 1.5 else (2025.0 / 2401.0) * level
+            if mapped < 0.0 or mapped > 1.0:
+                raise UnsupportedGraph("dielectric specular is outside Unreal's supported range")
+            if ior != 1.5 or level != 0.5:
+                record["dielectric_specular"] = {"ior": ior, "level": level}
+        except (UnsupportedGraph, ValueError, TypeError, AttributeError) as exc:
+            report(str(exc) + "; using default dielectric specular")
 
     if bake_texture is not None:
         if not strict:

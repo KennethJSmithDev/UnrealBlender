@@ -96,6 +96,37 @@ class ExportGraphTests(unittest.TestCase):
         normal=N(type="NORMAL_MAP",space="TANGENT",inputs={"Color":s(link=image("Non-Color")),"Strength":s(.1)})
         self.shader.inputs["Normal"]=s(link=(normal,"Normal"))
         with self.assertRaises(ValueError):self.analyse()
+    def test_dielectric_specular_default_omitted_nondefault_values_preserved(self):
+        pure,_=self.analyse()
+        self.assertNotIn("dielectric_specular",pure)
+        self.shader.inputs.update({"IOR":s(1.5),"Specular IOR Level":s(.5),"Specular Tint":s([1.,1.,1.,1.])})
+        pure,_=self.analyse()
+        self.assertNotIn("dielectric_specular",pure)
+        self.shader.inputs["IOR"]=s(1.4500000476837158)
+        actual,w=self.analyse()
+        self.assertEqual(w,[])
+        self.assertAlmostEqual(actual["dielectric_specular"]["ior"],1.45,places=6)
+        self.assertEqual(actual["dielectric_specular"]["level"],.5)
+        self.shader.inputs["Specular IOR Level"]=s(.25)
+        actual,w=self.analyse()
+        self.assertEqual(w,[])
+        self.assertEqual(actual["dielectric_specular"]["level"],.25)
+        self.shader.inputs["IOR"]=s(1.5)
+        actual,w=self.analyse()
+        self.assertEqual(actual["dielectric_specular"],{"ior":1.5,"level":.25})
+    def test_dielectric_specular_invalid_nonwhite_or_linked_reject_before_bake(self):
+        self.shader.inputs.update({"IOR":s(1.5),"Specular IOR Level":s(.5),"Specular Tint":s([1.,1.,1.,1.])})
+        for key,bad in [("IOR",s(1.3)),("Specular IOR Level",s(-.01)),("Specular IOR Level",s(1.01)),
+                        ("Specular Tint",s([1.,.7,1.,1.])),("IOR",s(link=(N(type="TEX_NOISE"),"Fac"))),
+                        ("Specular IOR Level",s(link=(N(type="TEX_NOISE"),"Fac"))),
+                        ("Specular IOR Level",s(link=(N(type="VALUE"),"Value"))) ]:
+            prior=self.shader.inputs[key]
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                self.shader.inputs[key]=bad
+                pbr.analyse_material(self.mat,[("UVMap","UVMap")],lambda _:self.fail("unexpected save"),
+                    bake_texture=lambda *a:self.fail("specular rejection must precede bake"))
+            self.shader.inputs[key]=prior
+
     def test_nonzero_coat_rejected(self):
         self.shader.inputs["Coat Weight"]=s(.3)
         with self.assertRaises(ValueError):self.analyse()

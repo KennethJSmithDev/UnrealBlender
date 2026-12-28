@@ -1,0 +1,32 @@
+{
+  "blender": "5.3.1",
+  "size": [
+    4096,
+    4096
+  ],
+  "cases": [
+    {
+      "name": "Gray",
+      "sha256": "4e8d12f4037c8da025fdf26874a59d9fd66d14d6381072bd28b87db017f2a670",
+      "proof": true,
+      "seconds": 0.0004,
+      "encoded_gray": true,
+      "decoded_bulk_seconds": 1.2056
+    },
+    {
+      "name": "RGBEqual",
+      "sha256": "f924575c2e33a5cd6e32c3064d8354d3049d5812ac96caa70e712a4401f7c78b",
+      "proof": true,
+      "seconds": 1.2159,
+      "encoded_gray": false
+    },
+    {
+      "name": "RGBLastPixel",
+      "sha256": "257a9732f7e01de7d91ec60981ccb80254ae4dceeb9aa8b080535b9abfde4661",
+      "proof": false,
+      "seconds": 1.2085,
+      "encoded_gray": false
+    }
+  ],
+  "passed": true
+}

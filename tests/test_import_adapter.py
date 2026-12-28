@@ -61,7 +61,7 @@ class AdapterTests(unittest.TestCase):
         self.tools=Tools();self.lib=Lib();self.mel=MEL()
         self.u=N(EditorAssetLibrary=self.lib,MaterialEditingLibrary=self.mel,Material=Material,MaterialFactoryNew=object,
             MaterialExpressionConstant=Constant,MaterialExpressionConstant3Vector=Vector,MaterialExpressionTextureSample=Sample,
-            MaterialExpressionMultiply=Multiply,MaterialProperty=N(**{s:s for s in ['MP_BASE_COLOR','MP_OPACITY','MP_NORMAL','MP_EMISSIVE_COLOR','MP_ROUGHNESS','MP_METALLIC']}),
+            MaterialExpressionMultiply=Multiply,MaterialProperty=N(**{s:s for s in ['MP_BASE_COLOR','MP_OPACITY','MP_NORMAL','MP_EMISSIVE_COLOR','MP_ROUGHNESS','MP_METALLIC','MP_SPECULAR']}),
             MaterialSamplerType=N(SAMPLERTYPE_COLOR="color",SAMPLERTYPE_LINEAR_COLOR="linear",SAMPLERTYPE_NORMAL="normal"),
             Texture2D=Texture,TextureAddress=N(TA_WRAP="wrap",TA_CLAMP="clamp"),TextureCompressionSettings=N(TC_NORMALMAP="normalmap",TC_DEFAULT="default",TC_MASKS="masks"),
             BlendMode=N(BLEND_TRANSLUCENT="translucent"),
@@ -77,6 +77,18 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(self.mel.properties["MP_EMISSIVE_COLOR"][0].props["constant"],(.5,1.,2.,1.))
         self.assertNotIn("MP_OPACITY",self.mel.properties)
         self.assertEqual(self.mel.recompiled,[m])
+
+    def test_dielectric_specular_graph_uses_named_ue_property_and_exact_scalar(self):
+        r=material()
+        m=bridge._build_material(self.u,self.tools,self.root,r,{}, {})
+        self.assertNotIn("MP_SPECULAR",self.mel.properties)
+        r["dielectric_specular"]={"ior":1.45,"level":.37}
+        m=bridge._build_material(self.u,self.tools,self.root,r,{}, {})
+        expr,port=self.mel.properties["MP_SPECULAR"]
+        self.assertIsInstance(expr,Constant)
+        self.assertEqual(port,"")
+        expected=((1.45-1)/(1.45+1))**2*2*.37/.08
+        self.assertAlmostEqual(expr.props["r"],expected,places=10)
 
     def test_shader_compile_error_stops_before_save(self):
         self.mel.recompile_material=lambda mat:["mock shader error"]
@@ -245,6 +257,16 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(again["material_backend_requested"],"native_gltf")
             self.assertEqual(fbx.call_count,1)
 
+    def test_native_optional_specular_falls_back_before_mutation(self):
+        path,actual=self._backend_fixture()
+        doc=manifest();doc["materials"][0]["dielectric_specular"]={"ior":1.45,"level":.6}
+        path.write_text(json.dumps(doc),encoding="utf8")
+        with patch.dict(sys.modules,{"unreal":self.u}),            patch.object(bridge,"_native_import",side_effect=actual) as fbx,            patch.object(bridge.native,"setup_interchange",side_effect=AssertionError("native preflight must reject unqualified extension before native setup")):
+            out=bridge.import_bundle(path,material_backend="native_gltf")
+        self.assertEqual(fbx.call_count,1)
+        self.assertEqual(out["material_backend"],"graph")
+        self.assertIn("before mutation",out["material_backend_note"])
+        self.assertIn("MP_SPECULAR",self.mel.properties)
     def test_native_success_uses_one_fbx_and_retains_backend_on_repeat(self):
         path,actual=self._backend_fixture()
         def setup(u,plan):
