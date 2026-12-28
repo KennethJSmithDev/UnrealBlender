@@ -5,13 +5,13 @@
 ## One-time setup
 
 - Install Blender (add-on declares 4.2 minimum) and Unreal Editor separately. No custom engine fork, cloud account, Python wheel or live Blender↔Unreal connection is required. For versions actually tested, see [what was qualified](QUALIFICATION.md) and the receipts delivered with this build; a target version is not a tested version.
-- **Blender:** From the matching source checkout, run `python package_addons.py` into a fresh `dist/` folder. In *Edit → Preferences → Add-ons*, use *Install from Disk* (or *Install* on older versions), select `dist/blender_ue_bridge.zip`, then enable it. **Not the outer engineering ZIP.** The packager uses an explicit runtime allowlist instead of including unrelated source or asset files. [Blender add-on installation](https://docs.blender.org/manual/en/latest/editors/preferences/addons.html)
-- **Unreal:** Close the test editor. Extract `dist/BlenderUEBridge.zip` into `<YourProject>/Plugins/` so the descriptor is at `Plugins/BlenderUEBridge/BlenderUEBridge.uplugin`. Open the project, enable **Blender UE Material Bridge**, **Python Editor Script Plugin** and **Editor Scripting Utilities** in *Edit → Plugins*, then restart if prompted. Use the editor, not a packaged game. [Epic's Python setup](https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python)
+- **Blender:** Download the two install ZIPs from the [v0.5.0 release](https://github.com/KennethJSmithDev/UnrealBlender/releases/tag/v0.5.0), or build them from the matching source checkout using `python package_addons.py`. In *Edit → Preferences → Add-ons*, use *Install from Disk* (or *Install* on older versions), select `blender_ue_bridge.zip`, then enable it. **Not the outer engineering ZIP.** The packager uses an explicit runtime allowlist instead of including unrelated source or asset files. [Blender add-on installation](https://docs.blender.org/manual/en/latest/editors/preferences/addons.html)
+- **Unreal:** Close the test editor. Extract `BlenderUEBridge.zip` into `<YourProject>/Plugins/` so the descriptor is at `Plugins/BlenderUEBridge/BlenderUEBridge.uplugin`. Open the project, enable **Blender UE Material Bridge**, **Python Editor Script Plugin** and **Editor Scripting Utilities** in *Edit → Plugins*, then restart if prompted. Use the editor, not a packaged game. [Epic's Python setup](https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python)
 
 ## First transfer
 
 1. In Blender, select a mesh in Object Mode. Give its material a unique, uncomplicated name such as `JacketYellow`. Connect a **Principled BSDF** directly to **Material Output → Surface**. For a first pass, set Base Color to yellow and Roughness to 0.6. For a textured second pass, connect an ordinary Image Texture to Base Color, using the mesh's first UV map. Select the armature too if exporting a skinned character. Save your original `.blend`.
-2. Choose **File → Export → Unreal Material Bundle (.uebridge)**. Keep **Reject unsupported shaders** on and choose a **new** destination such as `Jacket01.uebridge`. This is a folder, not a ZIP or a single asset. For a scripted export, in Blender's Python Console (`Shift+F4`), run:
+2. In the 3D View, open the **Unreal Bridge** sidebar, select **Inspect selection**, and resolve any required fixes. Choose **Export selection** (or the explicit **Export with UV0 baking** option when offered). The same exporter is under **File → Export → Unreal Material Bundle (.uebridge)**. Keep **Reject unsupported shaders** on and choose a **new** destination such as `Jacket01.uebridge`. This is a folder, not a ZIP or a single asset. For a scripted export, in Blender's Python Console (`Shift+F4`), run:
 
    ```python
    from pathlib import Path
@@ -23,7 +23,7 @@
    ```
 
    Keep the files together. `manifest.json` describes material slots and texture interpretation; the FBX carries geometry and skinning. Inspect/export a fresh bundle rather than manually replacing an old one.
-3. In Unreal, choose **Python** in the Output Log command dropdown and run the following, substituting your exported `manifest.json` path if you used the Blender menu. On Windows the plugin also provides **Tools → Import Blender Material Bundle...** as a convenience; choose `manifest.json` in that dialog. The Python entry point does not need the file picker.
+3. In Unreal Editor on Windows, choose **Tools → Inspect Blender Material Bundle...** and select the exported `manifest.json`. This validates payloads without creating assets. Then choose **Tools → Import Blender Material Bundle...** and the same manifest. The result dialog reports the actual backend, output folder, asset count and warnings; if unavailable, use the Output Log. On other hosts or for scripting, use **Python** in the Output Log command dropdown and run:
 
    ```python
    import blender_ue_bridge as b

@@ -3,8 +3,8 @@
 blender --background --factory-startup --disable-autoexec -t 2
   --python-exit-code 1 -P tests/blender_preflight_fixture.py -- <receipt.json>
 
-Synthetic native objects only; no Blender file save, bake, export, screenshot
-or Unreal run. Temporary explicit JSON export is tested and removed.
+Synthetic native objects only; no Blender file save, bake, screenshot or
+Unreal run. Test the sidebar's export operator and JSON report in temp storage.
 """
 import hashlib
 import json
@@ -67,6 +67,27 @@ def run():
         assert report["counts"]["texture"]["missing"] == 1, report
         assert not report["export_blocked"], report
         assert snapshot(mesh, material) == before
+        assert preflight._last_scope == preflight._scope(bpy.context)
+        assert bpy.ops.export_scene.ue_material_bundle.get_rna_type().identifier == "EXPORT_SCENE_OT_ue_material_bundle"
+        with tempfile.TemporaryDirectory(prefix="uebridge-preflight-export-") as tmp:
+            # Same operator and explicit settings as the sidebar. Direct execution
+            # tests the native writer, not the interactive file picker's appearance.
+            bundle = Path(tmp) / "fixture.uebridge"
+            op = bpy.ops.export_scene.ue_material_bundle
+            settings = dict(filepath=str(bundle), strict=True, bake_procedural=False,
+                            export_animation=False, export_morphs=False, scene_metadata=False)
+            assert op(**settings) == {"FINISHED"}
+            manifest_path = bundle / "manifest.json"
+            saved = manifest_path.read_bytes()
+            manifest = json.loads(saved.decode("utf-8"))
+            assert manifest["mesh_type"] == "static" and len(manifest["materials"]) == 1
+            assert (bundle / manifest["fbx"]).stat().st_size > 0
+            try:
+                assert op(**settings) == {"CANCELLED"}
+            except RuntimeError as exc:
+                assert "exist" in str(exc).lower(), str(exc)
+            assert manifest_path.read_bytes() == saved
+        assert snapshot(mesh, material) == before
         scene_report = preflight.inspect_selection(bpy.context, inspect_static_scene=True)
         assert scene_report["counts"]["scene"]["direct"] == 1, scene_report
 
@@ -92,6 +113,7 @@ def run():
         bone.keyframe_insert(data_path="location", frame=3)
         bpy.context.scene.frame_set(2)
         select([mesh, rig])
+        assert preflight._last_scope != preflight._scope(bpy.context)
         before_rig = snapshot(mesh, material, rig)
         assert bpy.ops.object.ue_bridge_preflight() == {"FINISHED"}
         report = preflight._last_report
@@ -119,6 +141,8 @@ def run():
             report_hash = hashlib.sha256(original).hexdigest()
         return {"blender": bpy.app.version_string, "registered_via_full_addon": True,
                 "static_scene_source_gate": True, "skeletal_action_morph_gate": True,
+                "sidebar_operator_real_bundle": True, "repeat_export_preserved_manifest": True,
+                "changed_selection_invalidated_prior_scope": True, "gui_file_picker_observed": False,
                 "disconnected_missing_texture_not_required": True, "source_state_unchanged": True,
                 "json_export_no_overwrite": True, "temporary_report_sha256": report_hash,
                 "mesh_export_admission": report["mesh_export_admission"], "counts": report["counts"]}

@@ -7,7 +7,7 @@ the supported Principled BSDF surface and exact, relocatable texture payloads.
 bl_info = {
     "name": "Blender to Unreal Material Bridge",
     "author": "Blender UE Bridge contributors",
-    "version": (0, 1, 0),
+    "version": (0, 5, 0),
     "blender": (4, 2, 0),
     "location": "File > Export > Unreal Material Bundle (.uebridge)",
     "description": "Export selected FBX and a portable Principled PBR material bundle",

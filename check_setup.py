@@ -99,7 +99,13 @@ def check_setup(args):
         # Do not expose private user paths or arbitrary exception payloads.
         add(name, "blocker", message)
 
-    blender_meta, unreal_meta = _required_defaults()
+    # A private install kit has the packages and checker, not a full checkout.
+    # Use verified metadata from the ZIPs without requiring source-tree paths.
+    try:
+        blender_meta, unreal_meta = ({}, {}) if args.package_dir is not None else _required_defaults()
+    except (OSError, ValueError, KeyError, TypeError, SyntaxError):
+        bad('metadata', 'No complete source checkout; supply --package-dir install from the extracted review kit')
+        return {'status': 'blocked', 'scope': 'Missing package or source metadata; no host checks ran', 'checks': rows}
     package_manifests = {}
     if args.package_dir is not None:
         for name, (source, _) in PACKAGES.items():
@@ -122,6 +128,10 @@ def check_setup(args):
                 bad("package_pair", "Blender and Unreal package versions differ")
             else:
                 add("package_pair", "pass", "Bridge versions match")
+        if len(package_manifests) != 2 or getattr(args, "packages_only", False):
+            return {"status": "blocked" if any(r["status"] == "blocker" for r in rows) else "checks_passed",
+                    "scope": "Package-pair identity only; no install, host, import or appearance claim",
+                    "checks": rows}
     else:
         add("packages", "not_checked", "Supply --package-dir to verify both install ZIPs")
 
@@ -244,6 +254,7 @@ def check_setup(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package-dir", type=Path, help="folder containing two install ZIPs")
+    parser.add_argument("--packages-only", action="store_true", help="verify the install ZIP pair only, without inferring host readiness")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--blender-version", help="declared version; no host execution")
     group.add_argument("--blender-executable", type=Path,
@@ -253,6 +264,12 @@ def main(argv=None):
     parser.add_argument("--unreal-project", type=Path, help="existing .uproject file")
     parser.add_argument("--json", action="store_true", help="machine-readable path-free results")
     args = parser.parse_args(argv)
+    if args.packages_only:
+        if any((args.blender_version, args.blender_executable, args.blender_addon_dir,
+                args.unreal_engine, args.unreal_project)):
+            parser.error("--packages-only cannot be combined with host checks")
+        if args.package_dir is None:
+            args.package_dir = OUT
     if not any((args.package_dir, args.blender_version, args.blender_executable,
                 args.blender_addon_dir, args.unreal_engine, args.unreal_project)):
         args.package_dir = OUT

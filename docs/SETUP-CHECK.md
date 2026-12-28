@@ -15,6 +15,8 @@ The first command creates only `dist/blender_ue_bridge.zip` and `dist/BlenderUEB
 
 ## 2. Install into disposable projects first
 
+For a package-only pass/fail with no implication that either host was tested, run `python check_setup.py --packages-only --package-dir dist`. For downloaded release ZIPs, substitute their containing directory for `dist`. The package checker reads the two ZIPs directly without requiring a source checkout.
+
 - **Blender:** In Preferences → Add-ons, select **Install from Disk** and choose `blender_ue_bridge.zip`. Enable the add-on.
 - **Unreal Editor:** Close the editor, extract `BlenderUEBridge.zip` into your project’s `Plugins/` folder, and check that `Plugins/BlenderUEBridge/BlenderUEBridge.uplugin` exists. Open the editor, confirm **Blender UE Material Bridge**, **Python Editor Script Plugin**, and **Editor Scripting Utilities** are enabled, and restart if prompted. Do not extract over an existing installation; keep the old one until the replacement is checked.
 

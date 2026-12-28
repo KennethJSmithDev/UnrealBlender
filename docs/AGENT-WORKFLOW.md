@@ -50,16 +50,15 @@ identity_request = {
     "protocol_version": 1,
     "request_id": "bundle-check-01",
     "operation": "inspect_bundle",
-    "manifest_path": r"C:\Work\BridgeHandoff\Character.uebridge\manifest.json"
+    "manifest_path": r"C:\Work\BridgeHandoff\Character.uebridge\manifest.json",
+    "expected_manifest_sha256": handoff["manifest_sha256"],
+    "expected_bundle_digest": handoff["bundle_digest"]
 }
 checked = run(identity_request, allowed_roots=APPROVED_LOCAL_ROOTS,
               allowed_game_root=APPROVED_CONTENT_ROOT)
-# Compare checked identities with the approved Blender handoff; do not
-# silently accept a changed bundle.
+# Do not continue unless checked["state"] == "bundle_validated".
 import_request = {
     **identity_request, "request_id": "import-01", "operation": "import_bundle",
-    "expected_manifest_sha256": handoff["manifest_sha256"],
-    "expected_bundle_digest": handoff["bundle_digest"],
     "destination": "/Game/BridgeAgent/Character01",
     "material_backend": "graph"
 }
@@ -73,6 +72,27 @@ Results are structured and path-free by default: state, request ID, stage, block
 
 ## Provider integration
 
-The request schema is `agent_tools/request.schema.json`. A reviewed provider can expose only `inspect_selected`, `export_selected`, `inspect_bundle` and `import_bundle`, forwarding a validated JSON object to the appropriate trusted host function. Keep the root and content allowlists in provider configuration, and obtain normal host-level user authorization for mutation. Existing Unreal editor ToolsetRegistry/MCP and authorized Blender-native/MCP Python tool providers are candidate bindings for these functions; the project does not install or register a new live MCP tool or expose a generic execute-code operation. Meridian/Assembly can route by the semantic operation and return its correlated request/receipt; native hosts retain execution ownership.
+For an existing authorized agent provider, bind `LocalTools` **inside each host process on its native execution thread**. This is an alternative to the direct calls above, not a second export. Pass Python objects decoded from structured JSON, not strings to execute. Reads are the default. The host owns the local directories, Unreal target subtree and write grant; none is accepted as a request field.
 
-Offline mocking checks dispatch, identity mismatches, no-overwrite, dependency scope and result redaction. Use the native synthetic fixture for actual Blender source-side qualification. Unreal host wrapper is not separately native-qualified by these tests.
+```python
+from agent_tools.provider import LocalTools
+
+# Inside the existing Blender process:
+tools = LocalTools("blender", allowed_roots=APPROVED_LOCAL_ROOTS)
+tools.list_tools()   # inspect_selected only, with the exact request.schema.json variant
+inspection = tools.call_tool("inspect_selected", request)
+
+# ONLY after the host authorizes writing the named selection and new destination:
+writer = LocalTools("blender", allowed_roots=APPROVED_LOCAL_ROOTS, allow_write=True)
+handoff = writer.call_tool("export_selected", export_request)
+```
+
+Inside Unreal use `LocalTools("unreal", allowed_roots=APPROVED_LOCAL_ROOTS, allowed_game_root=APPROVED_CONTENT_ROOT)`. It advertises only `inspect_bundle`. Bind a separate writer with `allow_write=True` for an approved `import_bundle`. Copy **both** identities from the successful Blender receipt to the inspection and import request; do not replace them with the hashes of whatever happens to be present at import time. In both hosts `call_tool(name, arguments)` rejects disabled operations, unknown input fields and a mismatch between the advertised name and `arguments["operation"]`. Retain the paired request IDs as well as the digest for correlation. No new process, listener or remote service is needed.
+
+This is a callable integration seam, not a live MCP binding. The local Unreal installation contains Epic's ToolsetRegistry and ModelContextProtocol plugins; they are not shipped here and their presence is not registration or authentication. A separately authorized Meridian/Assembly or other existing provider can expose just the advertised operations; it must handle authentication, scheduling onto the native host thread, and operator approval for each write. Do not advertise a general Python or shell execution tool.
+
+For maintainers wiring an existing Unreal MCP host: the inspected 5.9 headers expose `IModelContextProtocolModule::AddTool` and `IModelContextProtocolTool::GetInputJsonSchema` / `Run` / `RunAsync`. The intended mapping is one registered tool per allowed entry from `list_tools()`, that entry's exact schema, and a call to `call_tool` with a fixed operation name. No Epic source is copied, no registrations are made here, and these interfaces are not a stock-version guarantee.
+
+**Qualification:** offline checks cover read-only discovery, wire/operation matching, payload identity, no overwrite, dependency scope and result redaction. The two-host proof uses `tests/blender_agent_fixture.py` (tiny newly authored static triangle) and `tests/native_agent_gate.py` (isolated editor project). The first half alone proves only Blender inspection/export. The second half requires the installed Unreal project plugin, matching source hashes, native mesh/material-slot readback, stale-identity rejection and a refused repeat with package bytes unchanged. Neither half establishes a live provider transport, complex character coverage or visual equivalence.
+
+**Observed in v0.5.0 candidate qualification:** Blender 5.3.1 and Unreal 5.9.0 (CL 61469031) completed all four calls on the same 15,748-byte bundle. Unreal read back one static mesh and one native graph material; the `FixtureMaterial` slot referenced that imported material. A stale payload digest was rejected before target creation; a second import into the occupied target was refused with both package hashes unchanged. No remote client participated.

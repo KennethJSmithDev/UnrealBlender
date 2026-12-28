@@ -149,6 +149,80 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(report["counts"][domain]["inspected"], 0)
             self.assertIsNone(report["counts"][domain]["direct_percent"])
 
+    def _panel(self, *, expanded=False):
+        """Record controls, not screenshots or proof of host rendering."""
+        class Layout:
+            def __init__(self):
+                self.labels, self.panels, self.ops = [], [], {}
+            def operator(self, name, **kwargs):
+                op = N(**kwargs)
+                self.ops[name] = op
+                return op
+            def label(self, text, **kwargs):
+                self.labels.append(text)
+            def box(self):
+                return self
+            def row(self, **kwargs):
+                return self
+            def panel(self, ident, *, default_closed):
+                self.panels.append((ident, default_closed))
+                return self, self if expanded else None
+        layout = Layout()
+        self.context.region = N(width=280)
+        self.context.preferences = N(system=N(ui_scale=1.0))
+        preflight._draw_panel(layout, self.context)
+        return layout
+
+    def _inspect(self):
+        self.addCleanup(preflight._remember, None, None)
+        report = self.run_report()
+        preflight._remember(self.context, report)
+        return report
+
+    def test_compact_view_shows_one_export_without_reinspection_or_mutation(self):
+        self.material.node_tree.nodes.append(N(name="Unused", type="TEX_IMAGE", image=None))
+        self._inspect()
+        with patch.object(preflight, "inspect_selection", side_effect=AssertionError("redraw inspected")):
+            layout = self._panel()
+        self.assertIn("Ready for strict mesh export", layout.labels)
+        self.assertNotIn("Other findings (not mesh blockers): 1", layout.labels)
+        self.assertTrue(all(closed for _, closed in layout.panels))
+        self.assertLess(len(layout.labels), 8)
+        op = layout.ops["export_scene.ue_material_bundle"]
+        self.assertTrue(op.strict)
+        self.assertFalse(op.bake_procedural or op.export_animation or op.export_morphs or op.scene_metadata)
+        self.assertEqual(layout.operator_context, "INVOKE_DEFAULT")
+        self.assertEqual(len(preflight._last_view["advisory"]), 1)
+        self.assertIn("Other findings (not mesh blockers): 1", self._panel(expanded=True).labels)
+
+    def test_hard_block_cannot_launch_export_from_panel(self):
+        self.attach_image("Base Color", packed=False, filepath="//intentionally-missing-base.png")
+        self._inspect()
+        layout = self._panel()
+        self.assertIn("Mesh export blocked", layout.labels)
+        self.assertIn(self.material.name, layout.labels)
+        self.assertNotIn("export_scene.ue_material_bundle", layout.ops)
+        self.assertIn("export_scene.ue_bridge_preflight_json", layout.ops)
+        self.assertGreater(len(preflight._last_view["hard"]), 0)
+
+    def test_bake_route_is_explicit_and_optional_rig_flags_stay_off(self):
+        self.attach_image("Roughness")
+        self._inspect()
+        layout = self._panel()
+        op = layout.ops["export_scene.ue_material_bundle"]
+        self.assertIn("UV0 bake needed", layout.labels)
+        self.assertIn("with UV0 baking", op.text)
+        self.assertTrue(op.strict and op.bake_procedural)
+        self.assertFalse(op.export_animation or op.export_morphs)
+
+    def test_selection_mode_or_scene_change_hides_old_admission(self):
+        self._inspect()
+        for field, replacement in (("selected_objects", []), ("mode", "EDIT_MESH"), ("scene", N())):
+            with self.subTest(field=field), patch.object(self.context, field, replacement):
+                layout = self._panel()
+                self.assertIn("Selection changed. Inspect again.", layout.labels)
+                self.assertNotIn("export_scene.ue_material_bundle", layout.ops)
+
 
 if __name__ == "__main__":
     unittest.main()

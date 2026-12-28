@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="docs/assets/badge-license.svg" alt="Apache 2.0"></a>
-  <a href="docs/QUALIFICATION.md"><img src="docs/assets/badge-preview.svg" alt="Dev preview"></a>
+  <a href="docs/QUALIFICATION.md"><img src="docs/assets/badge-preview.svg" alt="v0.5.0 preview"></a>
   <a href="docs/QUICKSTART.md"><img src="docs/assets/badge-blender.svg" alt="Blender FBX"></a>
   <a href="docs/QUICKSTART.md"><img src="docs/assets/badge-unreal.svg" alt="Unreal assets"></a>
 </p>
@@ -13,23 +13,19 @@
 
 ## 🚀 Quick Install
 
-Download the [source ZIP](https://github.com/KennethJSmithDev/UnrealBlender/archive/refs/heads/main.zip) or clone the repository. Run from the checkout root with a fresh `dist/` folder:
+**[Download v0.5.0](https://github.com/KennethJSmithDev/UnrealBlender/releases/tag/v0.5.0)** — no build step required.
 
-```sh
-python package_addons.py
-```
+| Host | Download | Install |
+| --- | --- | --- |
+| **Blender** | [blender_ue_bridge.zip](https://github.com/KennethJSmithDev/UnrealBlender/releases/download/v0.5.0/blender_ue_bridge.zip) | Preferences > Add-ons > Install from Disk; enable Blender to Unreal Material Bridge. |
+| **Unreal Editor** | [BlenderUEBridge.zip](https://github.com/KennethJSmithDev/UnrealBlender/releases/download/v0.5.0/BlenderUEBridge.zip) | Extract into the project's `Plugins/` directory; enable the bridge and Python Editor Script Plugin and Editor Scripting Utilities if prompted. |
 
-Optional: run `python check_setup.py --package-dir dist` to verify package identity. See the [setup guide](docs/SETUP-CHECK.md) for host checks.
+Select your mesh and armature in Blender. Open the **Unreal Bridge** sidebar (N), inspect the selection, resolve blockers, and export. In Unreal, use **Tools > Inspect Blender Material Bundle...** before **Tools > Import Blender Material Bundle...** (Windows).
 
-| Host | Install |
-| --- | --- |
-| **Blender** | In Preferences → Add-ons, install and enable `dist/blender_ue_bridge.zip`. |
-| **Unreal Editor** | Extract `dist/BlenderUEBridge.zip` into your project's `Plugins/` folder. Enable Blender UE Material Bridge, Python Editor Script Plugin and Editor Scripting Utilities if prompted. |
-
-Select your mesh and its armature in Blender. In the 3D View sidebar, use **Unreal Bridge → Inspect Unreal Bridge Selection** before exporting. Then **File → Export → Unreal Material Bundle**. In Unreal, use **Tools → Import Blender Material Bundle** (Windows), or the Python entry point in the [Quickstart](docs/QUICKSTART.md).
+No custom engine fork or cloud service required. For source packaging, run `python package_addons.py`; optional integrity check: `python check_setup.py --packages-only --package-dir dist`. See the [Quickstart](docs/QUICKSTART.md) and [setup guide](docs/SETUP-CHECK.md).
 
 > [!IMPORTANT]
-> Development preview: 200 offline tests passed (4 environment skips), and seven native import cases passed in a fresh project using Blender 5.3.1 and the installed UE5.9 editor. Supported material, skeletal animation, evaluated constraints and relative morph fixtures passed native readback. Source scene metadata is informational; complete native scene reconstruction, pristine stock installation, broad character/animation support and production shader visual fidelity remain unqualified. Test in a disposable project before using production assets.
+> **Public preview, not 1.0.** Native tests used Blender 5.3.1 and UE5.9 on Windows. Three real donor import cases passed native asset and material-slot checks, with all 54 saved packages byte-identical on repeat. A complex character had a bind-matrix warning. Full visual/deformation equivalence, independent clean-workstation testing, other host versions, scene reconstruction and live MCP transport are not qualified. Start in a disposable project.
 
 ## ✨ One interoperability workflow
 
@@ -51,7 +47,7 @@ flowchart LR
     D --> F["Editable assets + verified receipts"]
 ```
 
-**For agents:** See the [agent workflow](docs/AGENT-WORKFLOW.md) for local inspect, export, validate and import operations. The Blender host wrapper has an actual native test; Unreal wrapper dispatch is mock-tested and live MCP binding is not yet qualified. No server or cloud dependency is required.
+**For agents:** See the [agent workflow](docs/AGENT-WORKFLOW.md) for local inspect, export, validate and import operations. All four local operations were exercised across real Blender and Unreal hosts; live MCP binding is not yet qualified. No server or cloud dependency is required.
 
 ## 📚 Learn more
 

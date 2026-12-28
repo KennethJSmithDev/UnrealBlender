@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 import re
+from textwrap import wrap
 from types import SimpleNamespace
 
 from .pbr_export import UnsupportedGraph, analyse_material
@@ -472,7 +473,96 @@ def inspect_selection(context, *, include_source_paths=False, surface_profiles=N
 
 
 _last_report = None
+_last_scope = None
+_last_view = None
 _classes = ()
+
+
+def _scope(context):
+    """UI cache key, never serialized. Editing an object still needs a re-inspection."""
+    return (_key(context.scene), context.mode, frozenset(_key(obj) for obj in context.selected_objects))
+
+
+def _summary(report):
+    """Presentation only: never infer support or admission independently of the exporter."""
+    required = {(r["domain"], r["name"], r["status"], r["reason"]) for r in report["required_blockers"]}
+    hard, baking, advisory = [], [], []
+    for row in report["rows"]:
+        if row["status"] != "direct":
+            key = (row["domain"], row["name"], row["status"], row["reason"])
+            (advisory if key not in required else baking if row["status"] == "bake" else hard).append(row)
+    return dict(hard=hard, baking=baking, advisory=advisory)
+
+
+def _remember(context, report):
+    global _last_report, _last_scope, _last_view
+    _last_report, _last_scope, _last_view = (
+        (report, _scope(context), _summary(report)) if report is not None else (None, None, None))
+
+
+def _draw_panel(layout, context):
+    layout.operator_context = "INVOKE_DEFAULT"
+    layout.operator("object.ue_bridge_preflight", text="Inspect selection", icon="VIEWZOOM")
+    if _last_report is None or _last_scope != _scope(context):
+        msg = "Select assets, then inspect." if _last_report is None else "Selection changed. Inspect again."
+        layout.label(text=msg, icon="INFO")
+        return
+
+    from textwrap import shorten
+    width = max(20, min(72, int(context.region.width / (8 * max(0.5, context.preferences.system.ui_scale))) - 5))
+    report, view = _last_report, _last_view
+    state = report["mesh_export_admission"]
+    box = layout.box()
+    box.label(text={"blocked": "Mesh export blocked", "direct_with_bake_opt_in": "UV0 bake needed",
+                    "strict_direct": "Ready for strict mesh export"}[state],
+              icon="ERROR" if state == "blocked" else "INFO" if state == "direct_with_bake_opt_in" else "CHECKMARK")
+    box.label(text=f"{report['mesh_count']} meshes  |  {report['mesh_materials']} materials")
+    if state == "blocked":
+        first = view["hard"][0]
+        box.label(text=shorten(first["name"], width=width, placeholder="…"))
+        for line in wrap(first["reason"], width=width)[:3]:
+            box.label(text=line)
+        box.label(text=f"{len(view['hard'])} required fixes; see details.")
+    else:
+        baking = state == "direct_with_bake_opt_in"
+        if baking:
+            box.label(text=f"{report['bounded_bake_requests']} channel bake requests")
+        # The bake-enabled button is a distinct, explicit opt-in. In either
+        # case, use the native file dialog and the exporter's real validators.
+        op = box.operator("export_scene.ue_material_bundle", icon="EXPORT",
+                          text="Export with UV0 baking…" if baking else "Export selection…")
+        op.strict, op.bake_procedural = True, baking
+        op.export_animation, op.export_morphs, op.scene_metadata = False, False, False
+        if report["counts"]["rig"]["inspected"]:
+            box.label(text="Clips and morphs: opt in during export.")
+    layout.label(text="Last inspection only. Recheck after edits.")
+    layout.operator("export_scene.ue_bridge_preflight_json", text="Save inspection report…", icon="FILE_TEXT")
+
+    # Details stay closed by default. Nothing re-runs or touches the source on redraw.
+    groups = [(label, rows) for label, rows in
+              (("Required fixes", view["hard"]), ("Requires baking", view["baking"]),
+               ("Other findings (not mesh blockers)", view["advisory"])) if rows]
+    if groups:
+        head, body = layout.panel("ue_bridge_inspection_findings", default_closed=True)
+        head.label(text=f"Findings ({sum(len(rows) for _, rows in groups)})")
+        if body:
+            for title, rows in groups:
+                body.label(text=f"{title}: {len(rows)}")
+                for item in rows[:2]:
+                    for string in (f"{item['domain'].title()} · {item['name']}", item["reason"], item["recommendation"]):
+                        for line in wrap(string, width=width):
+                            body.label(text=line)
+                if len(rows) > 2:
+                    body.label(text=f"{len(rows)-2} more in the JSON report.")
+    head, body = layout.panel("ue_bridge_inspection_coverage", default_closed=True)
+    head.label(text="Coverage by domain")
+    if body:
+        body.label(text="Direct / inspected (not import proof)")
+        for category, count in report["counts"].items():
+            if count["inspected"]:
+                row = body.row(align=True)
+                row.label(text=category.title())
+                row.label(text=f"{count['direct']} / {count['inspected']}")
 
 
 def _build_classes():
@@ -486,12 +576,11 @@ def _build_classes():
         bl_description = "Read-only exporter preflight. Does not export, bake or alter the scene"
 
         def execute(self, context):
-            global _last_report
             try:
-                _last_report = inspect_selection(context)
+                _remember(context, inspect_selection(context))
             except _ERRORS as exc:
                 self.report({"ERROR"}, "Preflight could not complete: " + type(exc).__name__)
-                _last_report = None
+                _remember(context, None)
                 return {"CANCELLED"}
             self.report({"INFO"}, f"Inspected {_last_report['selection']} selected objects; see Unreal Bridge sidebar")
             return {"FINISHED"}
@@ -505,14 +594,16 @@ def _build_classes():
                                           description="Off by default to avoid exposing machine-specific paths")
 
         def execute(self, context):
-            global _last_report
             try:
                 report = inspect_selection(context, include_source_paths=self.include_source_paths)
                 # JSON-only explicit user export; never overwrite existing work.
                 with Path(self.filepath).open("x", encoding="utf-8") as stream:
                     json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
                     stream.write("\n")
-                _last_report = inspect_selection(context) if self.include_source_paths else report
+                _remember(context, inspect_selection(context) if self.include_source_paths else report)
+            except FileExistsError:
+                self.report({"ERROR"}, "Report already exists. Choose a new filename; nothing was overwritten.")
+                return {"CANCELLED"}
             except _ERRORS as exc:
                 self.report({"ERROR"}, "Report not saved: " + type(exc).__name__)
                 return {"CANCELLED"}
@@ -527,32 +618,7 @@ def _build_classes():
         bl_category = "Unreal Bridge"
 
         def draw(self, context):
-            layout = self.layout
-            layout.operator(OBJECT_OT_ue_bridge_preflight.bl_idname, icon="VIEWZOOM")
-            layout.operator(EXPORT_SCENE_OT_ue_bridge_preflight_json.bl_idname, icon="FILE_TEXT")
-            if _last_report is None:
-                layout.label(text="Select assets, then inspect.")
-                return
-            layout.label(text="Last inspection; rerun after edits.")
-            layout.label(text="Admission only, not Unreal proof.")
-            layout.label(text=f"Strict blockers: {len(_last_report['required_blockers'])}",
-                         icon="ERROR" if _last_report["export_blocked"] else "CHECKMARK")
-            layout.label(text={"blocked": "Mesh export blocked on inspection", "direct_with_bake_opt_in": "Bounded bake opt-in required", "strict_direct": "Strict admission passes"}[_last_report["mesh_export_admission"]])
-            for category, count in _last_report["counts"].items():
-                if not count["inspected"]:
-                    continue
-                box = layout.box()
-                box.label(text=f"{category.title()} ({count['inspected']} inspected)")
-                box.label(text=f"Direct {count['direct']}/{count['inspected']} ({count['direct_percent']}%)  Bake {count['bake']}")
-                box.label(text=f"Missing {count['missing']}  Unsupported {count['unsupported']}  Separate {count['separate']}")
-            blockers = [r for r in _last_report["rows"] if r["status"] != "direct"]
-            for row in blockers[:12]:
-                box = layout.box()
-                box.label(text=f"{row['status'].upper()}: {row['name']}")
-                box.label(text=row["reason"][:100])
-                box.label(text=row["recommendation"][:100])
-            if len(blockers) > 12:
-                layout.label(text=f"{len(blockers)-12} more in JSON report.")
+            _draw_panel(self.layout, context)
 
     return OBJECT_OT_ue_bridge_preflight, EXPORT_SCENE_OT_ue_bridge_preflight_json, VIEW3D_PT_ue_bridge_preflight
 
@@ -569,7 +635,8 @@ def register():
 
 def unregister():
     import bpy
-    global _classes, _last_report
+    global _classes
     for cls in reversed(_classes):
         bpy.utils.unregister_class(cls)
-    _classes, _last_report = (), None
+    _classes = ()
+    _remember(None, None)
