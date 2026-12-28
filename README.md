@@ -18,6 +18,16 @@ The goal is to finish material authoring in Blender and transfer it into Unreal 
 
 See the [quickstart](docs/QUICKSTART.md), [qualification results](docs/QUALIFICATION.md) and [release checklist](docs/RELEASE-CHECKLIST.md). A generated skeletal fixture has passed on Blender 5.3.1 and one installed Unreal 5.9 editor build; pristine stock builds and visual fidelity remain unverified. This is not a general, lossless shader-graph translator. No release artifacts are published yet.
 
+### Try the development preview
+
+Download the source from **Code → Download ZIP**, or clone the repository. From its root, run:
+
+```sh
+python package_addons.py
+```
+
+The script creates two local install archives in `dist/`: the Blender add-on and the Unreal project plugin. Use the [quickstart](docs/QUICKSTART.md) to enable both and test a material bundle in a disposable project. No cloud account, extra Python packages or build of the engine are needed.
+
 ## License
 
 [Apache-2.0](LICENSE).
